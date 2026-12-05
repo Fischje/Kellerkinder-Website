@@ -1,5 +1,10 @@
 # Änderungsprotokoll
 
+## 2.42.0 — Server-Seite: Statusabfrage per RCON (Factorio)
+
+- **Neue Abfrageart „RCON, z. B. Factorio“** im Bearbeiten-Fenster eines Servers. Wird sie gewählt, erscheint das Feld **RCON-Passwort**; als Abfrage-Port den RCON-Port eintragen (Factorio: 27015). Der Discord-Bot (ab 1.17.0) zeigt damit Spielerzahl und Namen und meldet Beitritte
+- Das RCON-Passwort wird nirgends angezeigt, auch Admins nicht (das Formular erfährt nur, ob eines gesetzt ist). Leer lassen beim Bearbeiten = es bleibt. An den Bot geht es nur über `gameservers_config` (Feld `secret`, nur bei RCON), die per `BOT_SHARED_TOKEN` geschützt ist. **Ohne `BOT_SHARED_TOKEN` in der `config.php` wird es nicht weitergegeben** (die Schnittstelle wäre sonst öffentlich) – dann steht der Server auf „offline“
+
 ## 2.41.0 — Spielerprofil: Zeitraum wählbar
 
 - **Spielerprofil** (`spieler.php?name=…`): Über der Spieleliste gibt es jetzt dieselben Zeitraum-Knöpfe wie auf der Spiele-Seite – Letzte 7 Tage, Letzte 30 Tage, Ein Jahr, Immer. Gezeigt werden die Spiele des Spielers in diesem Zeitraum, seine Spielzeit und sein Platz unter allen Spielern. Das ersetzt die festen Listen „Lieblingsspiele“ (gesamt) und „Letzte 30 Tage“

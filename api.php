@@ -81,7 +81,8 @@ const IMPRESSION_THUMB_WIDTH = 640;
 const IMPRESSIONS_MAX = 2000;
 const IMPRESSION_ALBUM_MAX = 60;
 const IMPRESSION_CAPTION_MAX = 300;
-const GAMESERVER_QUERY_TYPES = ['a2s', 'minecraft', 'tcp'];
+const GAMESERVER_QUERY_TYPES = ['a2s', 'minecraft', 'rcon', 'tcp'];
+const GAMESERVER_QUERY_SECRET_MAX = 200;
 const GAMESERVER_STATUS_TTL_SECONDS = 20;
 const GAMESERVER_STATUS_MAX_AGE_SECONDS = 300; // älter: Status gilt als unbekannt
 
@@ -2326,7 +2327,8 @@ function validGameserverPort($value, bool $allowEmpty = false): ?int
 
 /**
  * Gameserver: [id, name, game (für das Logo), host, port, probe_host (interne Adresse für
- * die Statusabfrage, optional), query_port (0 = wie port), query (a2s|minecraft|tcp),
+ * die Statusabfrage, optional), query_port (0 = wie port), query (a2s|minecraft|rcon|tcp),
+ * query_secret (RCON-Passwort für die Abfrage; geht nur an den Bot, wird nie angezeigt),
  * password (im Klartext, nur für Angemeldete sichtbar), note]
  */
 function normalizeGameservers($value): array
@@ -2359,6 +2361,7 @@ function normalizeGameservers($value): array
             'probe_host' => $probeRaw === '' ? '' : (string) (validGameserverHost($probeRaw) ?? ''),
             'query_port' => validGameserverPort($entry['query_port'] ?? 0, true) ?? 0,
             'query' => in_array($query, GAMESERVER_QUERY_TYPES, true) ? $query : 'tcp',
+            'query_secret' => mb_substr((string) ($entry['query_secret'] ?? ''), 0, GAMESERVER_QUERY_SECRET_MAX, 'UTF-8'),
             'password' => mb_substr((string) ($entry['password'] ?? ''), 0, 100, 'UTF-8'),
             'note' => mb_substr(trim((string) ($entry['note'] ?? '')), 0, 120, 'UTF-8'),
         ];
@@ -2398,6 +2401,10 @@ function validateGameserverInput(array $payload): array
     if (!in_array($query, GAMESERVER_QUERY_TYPES, true)) {
         return [null, 'Unbekannte Abfrageart.'];
     }
+    $querySecret = (string) ($payload['query_secret'] ?? '');
+    if (mb_strlen($querySecret, 'UTF-8') > GAMESERVER_QUERY_SECRET_MAX) {
+        return [null, 'Das Abfrage-Passwort darf höchstens ' . GAMESERVER_QUERY_SECRET_MAX . ' Zeichen lang sein.'];
+    }
     $password = (string) ($payload['password'] ?? '');
     if (mb_strlen($password, 'UTF-8') > 100) {
         return [null, 'Das Passwort darf höchstens 100 Zeichen lang sein.'];
@@ -2414,6 +2421,7 @@ function validateGameserverInput(array $payload): array
         'probe_host' => $probeHost,
         'query_port' => $queryPort,
         'query' => $query,
+        'query_secret' => $querySecret,
         'password' => $password,
         'note' => $note,
     ], null];
@@ -4884,8 +4892,13 @@ if ($action === 'gameservers') {
         'servers' => $serverRows,
     ];
     if ($serverIsAdmin) {
-        // Für das Bearbeiten: alle Felder inkl. interner Adresse und Abfrageart.
-        $out['edit'] = array_map(static fn(array $server): array => $server, $serverStore['gameservers']);
+        // Für das Bearbeiten: alle Felder inkl. interner Adresse und Abfrageart. Das Abfrage-Passwort
+        // verlässt den Server nicht, das Formular erfährt nur, ob eines gesetzt ist.
+        $out['edit'] = array_map(static function (array $server): array {
+            $server['has_query_secret'] = $server['query_secret'] !== '';
+            unset($server['query_secret']);
+            return $server;
+        }, $serverStore['gameservers']);
     }
     if (gameIconsMissing($gameNames)) {
         gameIconsInBackground($gameNames, $out);
@@ -4894,10 +4907,13 @@ if ($action === 'gameservers') {
 }
 
 if ($action === 'gameservers_config') {
-    // Wird vom Discord-Bot abgefragt: welche Server er prüfen soll. Ohne Passwörter.
+    // Wird vom Discord-Bot abgefragt: welche Server er prüfen soll. Ohne Spielpasswörter; das
+    // Abfrage-Passwort nur bei RCON, wo der Bot es zum Anmelden braucht – und nur, wenn die
+    // Schnittstelle per BOT_SHARED_TOKEN geschützt ist (sonst wäre sie öffentlich lesbar).
     requireBotToken();
     session_write_close();
     $configStore = readStore();
+    $sendSecrets = defined('BOT_SHARED_TOKEN') && (string) BOT_SHARED_TOKEN !== '';
     respond(['ok' => true, 'servers' => array_map(static fn(array $server): array => [
         'id' => $server['id'],
         'name' => $server['name'],
@@ -4905,7 +4921,7 @@ if ($action === 'gameservers_config') {
         'host' => $server['probe_host'] !== '' ? $server['probe_host'] : $server['host'],
         'port' => $server['query_port'] > 0 ? $server['query_port'] : $server['port'],
         'query' => $server['query'],
-    ], $configStore['gameservers'])]);
+    ] + ($server['query'] === 'rcon' && $sendSecrets ? ['secret' => $server['query_secret']] : []), $configStore['gameservers'])]);
 }
 
 if ($action === 'stats_exclusions') {
@@ -6554,6 +6570,10 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
                 // Leeres Passwortfeld beim Bearbeiten = Passwort bleibt; „Passwort entfernen“ löscht es.
                 if ($serverInput['password'] === '' && empty($payload['clear_password'])) {
                     $serverInput['password'] = $store['gameservers'][$serverPos]['password'];
+                }
+                // Abfrage-Passwort ebenso: leer = bleibt.
+                if ($serverInput['query_secret'] === '') {
+                    $serverInput['query_secret'] = $store['gameservers'][$serverPos]['query_secret'];
                 }
                 $store['gameservers'][$serverPos] = ['id' => $serverId] + $serverInput;
             }

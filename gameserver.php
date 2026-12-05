@@ -102,6 +102,7 @@ require __DIR__ . '/includes/site-header.php';
                         <option value="tcp">Nur Erreichbarkeit (TCP-Port)</option>
                         <option value="a2s">Steam/Source-Abfrage (UDP, mit Spielernamen)</option>
                         <option value="minecraft">Minecraft (TCP, mit Spielernamen)</option>
+                        <option value="rcon">RCON, z. B. Factorio (TCP, mit Spielernamen)</option>
                     </select>
                     <p class="server-form-hint">Meldungen „Spieler beigetreten“ im Discord gibt es nur bei den Arten mit Spielernamen.</p>
                 </div>
@@ -114,6 +115,11 @@ require __DIR__ . '/includes/site-header.php';
                     <label for="srvProbeHost">Interne Adresse (optional)</label>
                     <input type="text" id="srvProbeHost" maxlength="100" placeholder="z. B. 192.168.1.50">
                     <p class="server-form-hint">Wenn der Bot den Server unter der öffentlichen Adresse nicht erreicht.</p>
+                </div>
+                <div id="srvQuerySecretBox" hidden>
+                    <label for="srvQuerySecret">RCON-Passwort</label>
+                    <input type="password" id="srvQuerySecret" maxlength="200" autocomplete="new-password" placeholder="Passwort für RCON">
+                    <p class="server-form-hint" id="srvQuerySecretHint">Nur für den Bot, wird nirgends angezeigt. Als Abfrage-Port den RCON-Port eintragen (Factorio: 27015). Braucht BOT_SHARED_TOKEN in der config.php.</p>
                 </div>
             </div>
         </details>
@@ -319,10 +325,20 @@ require __DIR__ . '/includes/site-header.php';
         byId('srvQuery').value = server ? server.query : 'tcp';
         byId('srvQueryPort').value = server && server.query_port ? server.query_port : '';
         byId('srvProbeHost').value = server ? server.probe_host : '';
+        byId('srvQuerySecret').value = '';
+        byId('srvQuerySecretHint').textContent = server && server.has_query_secret
+            ? 'Ist gesetzt. Leer lassen, um es zu behalten. Nur für den Bot, wird nirgends angezeigt.'
+            : 'Nur für den Bot, wird nirgends angezeigt. Als Abfrage-Port den RCON-Port eintragen (Factorio: 27015).';
+        updateQuerySecretBox();
         byId('deleteServerButton').hidden = !server;
         byId('serverError').hidden = true;
         dialog.showModal();
     }
+
+    function updateQuerySecretBox() {
+        byId('srvQuerySecretBox').hidden = byId('srvQuery').value !== 'rcon';
+    }
+    byId('srvQuery').addEventListener('change', updateQuerySecretBox);
 
     byId('addServerButton').addEventListener('click', () => openEditor(0));
 
@@ -343,6 +359,7 @@ require __DIR__ . '/includes/site-header.php';
                 query: byId('srvQuery').value,
                 query_port: byId('srvQueryPort').value,
                 probe_host: byId('srvProbeHost').value,
+                query_secret: byId('srvQuery').value === 'rcon' ? byId('srvQuerySecret').value : '',
             });
             dialog.close();
             showToast('Server gespeichert.');
