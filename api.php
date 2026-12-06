@@ -2616,6 +2616,29 @@ function donationActiveSupporterIds(array $donations, string $month): array
     return array_map('strval', array_keys($ids));
 }
 
+/**
+ * Bis wann ein Unterstützer die Rolle ohne Unterbrechung behält: ab $month alle Einträge dieser Person, die
+ * nahtlos aneinander anschließen oder sich überschneiden. null = im Monat $month nicht aktiv.
+ */
+function donationSupporterUntilFor(array $donations, string $discordId, string $month): ?string
+{
+    $entries = array_values(array_filter($donations['supporters'], static fn(array $entry): bool => $entry['discord_id'] === $discordId));
+    $next = donationMonthIndex($month);
+    $found = false;
+    do {
+        $extended = false;
+        foreach ($entries as $entry) {
+            $from = donationMonthIndex($entry['from']);
+            $end = $from + $entry['months']; // erster Monat danach
+            if ($from <= $next && $end > $next) {
+                $next = $end;
+                $found = $extended = true;
+            }
+        }
+    } while ($extended);
+    return $found ? donationMonthFromIndex($next - 1) : null;
+}
+
 /** Kosten eines Monats: eigener Wert, sonst der letzte frühere Monat mit Kosten (Kosten laufen weiter, bis sie sich ändern). */
 function donationCostsFor(array $donations, string $month): int
 {
@@ -5275,7 +5298,17 @@ if ($action === 'donation_supporters') {
     session_write_close();
     $supporterDonations = normalizeDonations(readStore()['donations'] ?? []);
     $supporterMonth = donationCurrentMonth();
-    respond(['ok' => true, 'month' => $supporterMonth, 'ids' => donationActiveSupporterIds($supporterDonations, $supporterMonth)]);
+    $supporterIds = donationActiveSupporterIds($supporterDonations, $supporterMonth);
+    respond([
+        'ok' => true,
+        'month' => $supporterMonth,
+        'ids' => $supporterIds,
+        // Ab 2.44.1: bis wann die Rolle ohne Unterbrechung gilt (für die Dankesnachricht im Discord)
+        'supporters' => array_map(static function (string $id) use ($supporterDonations, $supporterMonth): array {
+            $until = (string) donationSupporterUntilFor($supporterDonations, $id, $supporterMonth);
+            return ['id' => $id, 'until' => $until, 'until_label' => donationMonthLabel($until)];
+        }, $supporterIds),
+    ]);
 }
 
 if ($action === 'stats_exclusions') {

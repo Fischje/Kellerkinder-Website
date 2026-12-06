@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 2.44.1 — Unterstützer: „gilt bis“ für den Discord-Bot
+
+- `api.php?action=donation_supporters` liefert zusätzlich `supporters` mit `until` und `until_label`: bis wann die Rolle ohne Unterbrechung gilt (aneinander anschließende oder überlappende Einträge einer Person zählen zusammen). Der Discord-Bot (ab 1.19.0) nennt das in seiner Dankesnachricht
+
 ## 2.44.0 — Unterstützer-Rolle auf Discord
 
 - **Neu im Adminbereich unter „Spenden“: „Unterstützer (Rolle auf Discord)“.** Pro Spende eine Zeile: Person (aus der Mitgliederliste des Discord-Bots oder per Discord-ID), ab welchem Monat und für wie viele Monate (1–24, z. B. 3 bei einer großen Spende). Daneben steht „gilt bis …“ und ob der Eintrag aktiv ist, später beginnt oder abgelaufen ist. Mehrere Einträge pro Person sind möglich
