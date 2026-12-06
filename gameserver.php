@@ -422,7 +422,7 @@ require __DIR__ . '/includes/site-header.php';
                 panel.classList.add('is-off');
                 byId('donationMonth').textContent = 'Nur für Admins sichtbar';
                 byId('donationTitle').textContent = 'Spendenanzeige ist aus';
-                byId('donationText').textContent = 'Im Adminbereich unter „Spenden“ lassen sich Kosten, PayPal-Link und Wero-Hinweis eintragen und die Anzeige einschalten.';
+                byId('donationText').textContent = 'Im Adminbereich unter „Spenden“ lassen sich Kosten, eingegangene Spenden, PayPal-Link und Wero-Angabe eintragen und die Anzeige einschalten.';
                 byId('donationText').hidden = false;
                 byId('donationEdit').hidden = false;
             }
@@ -477,17 +477,13 @@ require __DIR__ . '/includes/site-header.php';
             wero.append(hint);
         }
 
+        // Stand: wann ein Admin die Zahlen zuletzt eingetragen hat
         const foot = byId('donationFoot');
-        const notes = [];
-        if (data.paypal && data.paypal.configured) {
-            notes.push('PayPal-Spenden zählen automatisch, PayPal meldet sie mit bis zu 3 Stunden Verzögerung');
-            if (data.paypal.updated_at) {
-                notes.push(`Stand ${new Date(data.paypal.updated_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} Uhr`);
-            }
-        }
-        if (data.has_wero) notes.push('Wero-Spenden trägt ein Admin von Hand nach');
-        foot.textContent = notes.join(' · ');
-        foot.hidden = notes.length === 0;
+        const stamp = data.updated_at ? new Date(data.updated_at) : null;
+        foot.textContent = stamp && !Number.isNaN(stamp.getTime())
+            ? `Stand: ${stamp.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })} · Spenden werden von Hand nachgetragen`
+            : '';
+        foot.hidden = !foot.textContent;
 
         byId('donationEdit').hidden = !data.is_admin;
         panel.hidden = false;

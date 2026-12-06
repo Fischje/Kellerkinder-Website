@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 2.43.1 — Spenden nur noch von Hand
+
+- **Keine automatische PayPal-Abfrage mehr** (Wunsch: kein PayPal-Geschäftskonto). Kosten und gespendete Beträge trägt ein Admin je Monat von Hand ein; die Spalte heißt jetzt „Gespendet“ und umfasst PayPal, Wero und Bares zusammen
+- Entfernt: `PAYPAL_CLIENT_ID`/`PAYPAL_CLIENT_SECRET`, Stichwort, Gebührenabzug und „PayPal jetzt abfragen“ (`admin_donations_refresh`). Der PayPal-Link (z. B. paypal.me) für den Spendenknopf bleibt
+- Unter dem Balken steht jetzt „Stand: TT.MM.JJJJ“ – wann zuletzt gespeichert wurde
+
 ## 2.43.0 — Spenden für die Serverkosten
 
 - **Spendenbalken auf der Server-Seite:** Über den Servern steht, wie viel der Serverkosten des Monats schon gespendet ist (z. B. „44 % der Kosten gedeckt · 20 € von 45 € gespendet · noch 25 €“), mit den Knöpfen „Mit PayPal spenden“ und „Mit Wero spenden“. Wohin man per Wero sendet, sehen nur Angemeldete

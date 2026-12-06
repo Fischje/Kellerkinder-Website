@@ -24,7 +24,7 @@ Mobiloptimierter PHP-Kalender zur Planung gemeinsamer Spielabende mit Benutzerko
 - „Passwort vergessen“ per E-Mail: Link zum Zurücksetzen, 60 Minuten gültig, nur einmal nutzbar (E-Mail-Adresse im Account ist freiwillig, siehe „Passwort vergessen (E-Mail)“)
 - Setzt ein Admin ein neues Passwort, wird die bestehende Sitzung ungültig und der Benutzer muss das vorläufige Passwort nach der nächsten Anmeldung erneut ändern
 - Seite „Netzje“: LAN-Party mit Termin, begrenzten Plätzen (Zusagen sind Anfragen, ein Admin bestätigt oder lehnt ab), Ort (nur für Angemeldete), Mitbringliste, Teilnehmerliste, Stundenplan als Zeitleiste mit Anmeldung (Platzlimit und Warteliste), Spielvorschlägen und eingebettetem Twitch-/YouTube-Stream
-- Spenden gegen die Serverkosten: Fortschrittsbalken über den Servern und als Seitenleisten-Kasten „Spenden (Serverkosten)“; Kosten je Monat im Adminbereich, PayPal-Eingänge automatisch, Wero und Bares von Hand (siehe „Spenden“)
+- Spenden gegen die Serverkosten: Fortschrittsbalken über den Servern und als Seitenleisten-Kasten „Spenden (Serverkosten)“; Kosten und Spenden je Monat von Hand im Adminbereich (siehe „Spenden“)
 - Seite „Server“: Gameserver im Kartenraster mit Spiele-Logo, IP, Passwort (nur für Angemeldete lesbar, sonst Sternchen) und Online-/Offline-Status vom Discord-Bot; Admins pflegen die Server direkt auf der Seite
 - Discord-Abfrage über `/kalender`
 - Rubrik „Spiele-Statistik“: Spiele, Spieler mit Spielerprofilen (Abzeichen, Lieblingsspiele, Kalender, Netzje) und Jahresrückblick mit Jahresauswahl
@@ -162,38 +162,20 @@ const SITE_URL = 'https://kellerkinder.gg';  // Adresse für den Link; ohne Anga
 Über den Servern auf `gameserver.php` steht ein Balken: wie viel der Kosten des laufenden Monats schon durch
 Spenden gedeckt ist, mit Knöpfen „Mit PayPal spenden“ und „Mit Wero spenden“. Derselbe Stand erscheint als Kasten
 „Spenden (Serverkosten)“ in der Seitenleiste (Seiten wählbar wie bei den anderen Kästen, Standard: überall außer
-Server und Netzje). Alles wird im Adminbereich unter „Spenden“ eingestellt:
+Server und Netzje). Alles wird im Adminbereich unter „Spenden“ von Hand eingetragen:
 
-- **Kosten je Monat** (bleiben gleich, bis sie in einem späteren Monat geändert werden) und **Eingänge von Hand**
-  (Wero, Überweisung, bar) mit optionaler Notiz. PayPal und Wero kennen die Kosten nicht – sie stehen nur hier.
-- **PayPal-Link** (paypal.me oder Spendenknopf) und **Wero-Angabe** (Handynummer oder E-Mail; nur für Angemeldete
-  sichtbar). Optional ein Text über dem Balken. „Beträge in Euro zeigen“ aus = Besucher sehen nur den Prozentwert.
+- **Kosten je Monat** (bleiben gleich, bis sie in einem späteren Monat geändert werden) und **gespendeter Betrag**
+  des Monats (PayPal, Wero, bar zusammen) mit optionaler Notiz.
+- **PayPal-Link** (z. B. paypal.me, funktioniert mit einem normalen Privatkonto) und **Wero-Angabe** (Handynummer
+  oder E-Mail; nur für Angemeldete sichtbar). Optional ein Text über dem Balken. „Beträge in Euro zeigen“ aus =
+  Besucher sehen nur den Prozentwert. Unter dem Balken steht, wann zuletzt gespeichert wurde.
 - Ohne Kosten im Monat gibt es keinen Balken, ohne eingeschaltete Anzeige gar nichts (Admins sehen einen Hinweis).
 
-**Wero** bietet für Privatkonten keine Schnittstelle, um Zahlungseingänge abzufragen; Wero-Spenden trägt ein Admin
-deshalb von Hand ein. **PayPal** lässt sich automatisch zählen (Transaction Search API):
-
-1. PayPal-Geschäftskonto (ein Privatkonto lässt sich kostenlos umwandeln).
-2. Auf developer.paypal.com unter „Apps & Credentials“ (Live) eine App anlegen und dort unter „Features“
-   **Transaction search** einschalten. PayPal braucht danach bis zu 9 Stunden, bis die Abfrage erlaubt ist.
-3. Client-ID und Secret in die `config.php` auf dem Server:
-
-```php
-const PAYPAL_CLIENT_ID = '...';
-const PAYPAL_CLIENT_SECRET = '...';
-// const PAYPAL_API_BASE = 'https://api-m.sandbox.paypal.com';  // nur zum Testen mit der Sandbox
-```
-
-Gezählt werden die im laufenden Monat (Berliner Zeit) eingegangenen EUR-Zahlungen (Buchungscodes `T00xx` mit
-positivem Betrag, z. B. Zahlung unter Freunden, Spende, Kauf), abzüglich zurückgezahlter (`T11xx`). Eigene
-Aufladungen vom Bankkonto, Ausgaben und andere Währungen zählen nicht. Optional nur Zahlungen mit einem Stichwort
-in Betreff oder Mitteilung und/oder abzüglich PayPal-Gebühren. Abgefragt wird höchstens alle 30 Minuten (Ergebnis
-in `data/cache/donations-paypal-*.json`); PayPal selbst meldet Zahlungen mit bis zu 3 Stunden Verzögerung. Bei
-Fehlern bleibt der letzte Stand stehen und der Adminbereich zeigt den Grund. Die Seite schickt nichts an PayPal,
-was Besucher betrifft; Spendernamen werden nicht angezeigt.
+Bewusst ohne automatische Abfrage: Die PayPal-Schnittstelle bräuchte ein Geschäftskonto, Wero hat für Privatkonten
+keine Schnittstelle.
 
 API: `api.php?action=donations` (öffentlich; Admins bekommen zusätzlich die Einstellungen),
-`admin_save_donations` und `admin_donations_refresh` (nur Admins).
+`admin_save_donations` (nur Admins).
 
 ## Spielwünsche
 

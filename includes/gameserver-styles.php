@@ -155,5 +155,7 @@
         .donation-wero-label a { color: var(--accent); }
         .donation-wero-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
         .donation-wero-line strong { color: #fff; font-size: 1.05rem; overflow-wrap: anywhere; }
+        .donation-wero .server-mini { color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, .35); }
+        .donation-wero .server-mini:hover { color: var(--accent); border-color: var(--accent); }
         .donation-foot { margin: 2px 0 0; color: #8e95a1; font-size: .8rem; }
     </style>

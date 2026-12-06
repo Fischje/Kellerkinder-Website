@@ -7,7 +7,7 @@ declare(strict_types=1);
 // Daten: api.php?action=site_settings (lesen), admin_save_features (speichern),
 // netzje / admin_netzje_request (Anfragen), bootstrap (Benutzerliste),
 // admin_create_user / admin_update_user / admin_delete_user / admin_save_settings, admin_cleanup (Daten aufräumen),
-// donations / admin_save_donations / admin_donations_refresh (Spenden gegen die Serverkosten).
+// donations / admin_save_donations (Spenden gegen die Serverkosten, alles von Hand eingetragen).
 // Nur Admins sehen die Einstellungen;
 // die API prüft die Rechte bei jedem Speichern selbst.
 require __DIR__ . '/includes/bootstrap.php';
@@ -69,7 +69,7 @@ require __DIR__ . '/includes/site-header.php';
                 <h2 class="section-title"><span class="accent">Spenden</span> für die Serverkosten</h2>
                 <a class="secondary-button" href="gameserver.php#spenden">Zur Anzeige</a>
             </div>
-            <p class="admin-help">Fortschrittsbalken über den Servern auf der Server-Seite und als Kasten „Spenden (Serverkosten)“ in der Seitenleiste (wo er erscheint, stellst du unten bei „Seitenleiste“ ein). Die Kosten trägst du hier ein – PayPal und Wero wissen nichts davon.</p>
+            <p class="admin-help">Fortschrittsbalken über den Servern auf der Server-Seite und als Kasten „Spenden (Serverkosten)“ in der Seitenleiste (wo er erscheint, stellst du unten bei „Seitenleiste“ ein). Kosten und eingegangene Spenden trägst du hier von Hand ein.</p>
             <div class="donation-summary" id="donationSummary"></div>
             <form id="donationsForm" class="donation-form">
                 <div class="admin-switches">
@@ -78,10 +78,10 @@ require __DIR__ . '/includes/site-header.php';
                 </div>
 
                 <h3 class="donation-subtitle">Kosten und Eingänge je Monat</h3>
-                <p class="admin-help">Kosten gelten weiter, bis du sie in einem späteren Monat änderst (leeres Kostenfeld = wie im Monat davor). „Von Hand“ ist alles, was PayPal nicht automatisch meldet: Wero, Überweisung, bar. Die Notiz des laufenden Monats steht unter dem Balken (z. B. „Server + Domain“).</p>
+                <p class="admin-help">Kosten gelten weiter, bis du sie in einem späteren Monat änderst (leeres Kostenfeld = wie im Monat davor). „Gespendet“ ist die Summe aller Spenden des Monats (PayPal, Wero, bar) – einfach nachtragen, wenn etwas eingeht. Die Notiz des laufenden Monats steht unter dem Balken (z. B. „Server + Domain“).</p>
                 <div class="donation-table-wrap">
                     <table class="donation-months">
-                        <thead><tr><th scope="col">Monat</th><th scope="col">Kosten (€)</th><th scope="col">Von Hand eingegangen (€)</th><th scope="col">Notiz</th><th scope="col"><span class="visually-hidden">Entfernen</span></th></tr></thead>
+                        <thead><tr><th scope="col">Monat</th><th scope="col">Kosten (€)</th><th scope="col">Gespendet (€)</th><th scope="col">Notiz</th><th scope="col"><span class="visually-hidden">Entfernen</span></th></tr></thead>
                         <tbody id="donationMonths"></tbody>
                     </table>
                 </div>
@@ -97,7 +97,7 @@ require __DIR__ . '/includes/site-header.php';
                     <div>
                         <label for="donWeroText">Wero: wohin senden?</label>
                         <input type="text" id="donWeroText" maxlength="200" data-bwignore data-1p-ignore data-lpignore="true" autocomplete="off" placeholder="z. B. Handynummer oder E-Mail-Adresse">
-                        <p class="field-help">Sehen nur Angemeldete. Leer = kein Wero-Knopf. Wero-Spenden trägst du oben unter „Von Hand“ ein.</p>
+                        <p class="field-help">Sehen nur Angemeldete. Leer = kein Wero-Knopf.</p>
                     </div>
                     <div class="donation-field-wide">
                         <label for="donText">Text über dem Balken (optional)</label>
@@ -105,23 +105,9 @@ require __DIR__ . '/includes/site-header.php';
                     </div>
                 </div>
 
-                <h3 class="donation-subtitle">PayPal automatisch zählen</h3>
-                <p class="admin-help" id="paypalStatus"></p>
-                <div class="donation-fields">
-                    <div>
-                        <label for="donPaypalKeyword">Nur Zahlungen mit diesem Stichwort (optional)</label>
-                        <input type="text" id="donPaypalKeyword" maxlength="40" data-bwignore data-1p-ignore data-lpignore="true" autocomplete="off" placeholder="z. B. Server">
-                        <p class="field-help">Leer = jede eingegangene Zahlung zählt. Sinnvoll, wenn über das Konto auch anderes Geld kommt; das Stichwort muss dann in der Mitteilung der Zahlung stehen.</p>
-                    </div>
-                    <div class="admin-switches">
-                        <label class="admin-switch"><input type="checkbox" id="donPaypalNet"><span>PayPal-Gebühren abziehen</span><small class="admin-muted">Zählt, was nach Gebühren ankommt.</small></label>
-                    </div>
-                </div>
-
                 <div class="admin-savebar donation-savebar">
                     <p class="form-error" id="donationError" role="alert" hidden></p>
                     <span class="admin-dirty" id="donationDirty" hidden>Ungespeicherte Änderungen</span>
-                    <button class="secondary-button" id="paypalRefresh" type="button" hidden>PayPal jetzt abfragen</button>
                     <button class="primary-button" id="donationSave" type="submit">Spenden speichern</button>
                 </div>
             </form>
@@ -669,7 +655,6 @@ require __DIR__ . '/includes/site-header.php';
 
     function renderDonationSummary() {
         const data = donation.data;
-        const admin = data.admin;
         const box = byId('donationSummary');
         box.replaceChildren();
         const title = el('p', 'donation-summary-title');
@@ -677,12 +662,7 @@ require __DIR__ . '/includes/site-header.php';
         box.append(title);
         const parts = [];
         parts.push(data.has_goal ? `Kosten ${euro(data.costs_cents)}` : 'Keine Kosten eingetragen (ohne Kosten gibt es keinen Balken)');
-        if (admin.paypal_configured) {
-            parts.push(admin.paypal_cents === null ? 'PayPal: noch kein Stand'
-                : `PayPal ${euro(admin.paypal_cents)} (${admin.paypal_count} ${admin.paypal_count === 1 ? 'Zahlung' : 'Zahlungen'})`);
-        }
-        parts.push(`von Hand ${euro(admin.manual_cents)}`);
-        parts.push(`zusammen ${euro(data.received_cents)}` + (data.has_goal ? ` = ${data.percent} %` : ''));
+        parts.push(`gespendet ${euro(data.received_cents)}` + (data.has_goal ? ` = ${data.percent} %` : ''));
         box.append(el('p', 'donation-summary-line', parts.join(' · ')));
         if (data.has_goal) {
             const bar = el('div', 'donation-summary-bar');
@@ -691,7 +671,6 @@ require __DIR__ . '/includes/site-header.php';
             bar.append(fill);
             box.append(bar);
         }
-        if (admin.paypal_error) box.append(el('p', 'form-error', `PayPal: ${admin.paypal_error}`));
     }
 
     function renderDonationMonths() {
@@ -714,14 +693,14 @@ require __DIR__ . '/includes/site-header.php';
             if (row.month === current) label.append(el('small', 'admin-muted', 'laufender Monat'));
             const input = (key, placeholder, max) => {
                 const td = el('td');
-                td.dataset.label = { costs: 'Kosten (€)', manual: 'Von Hand (€)', note: 'Notiz' }[key];
+                td.dataset.label = { costs: 'Kosten (€)', manual: 'Gespendet (€)', note: 'Notiz' }[key];
                 const field = el('input');
                 field.type = 'text';
                 field.inputMode = key === 'note' ? 'text' : 'decimal';
                 field.maxLength = max;
                 field.value = row[key];
                 field.placeholder = placeholder;
-                field.setAttribute('aria-label', `${monthLabel(row.month)}: ${{ costs: 'Kosten', manual: 'von Hand eingegangen', note: 'Notiz' }[key]}`);
+                field.setAttribute('aria-label', `${monthLabel(row.month)}: ${{ costs: 'Kosten', manual: 'gespendet', note: 'Notiz' }[key]}`);
                 field.setAttribute('data-bwignore', '');
                 field.autocomplete = 'off';
                 field.addEventListener('input', () => { row[key] = field.value; setDonationDirty(true); });
@@ -756,8 +735,6 @@ require __DIR__ . '/includes/site-header.php';
         byId('donPaypalUrl').value = settings.paypal_url;
         byId('donWeroText').value = settings.wero_text;
         byId('donText').value = settings.text;
-        byId('donPaypalKeyword').value = settings.paypal_keyword;
-        byId('donPaypalNet').checked = settings.paypal_net;
         donation.months = data.admin.months.map((row) => ({
             month: row.month,
             costs: euroInput(row.costs),
@@ -769,18 +746,13 @@ require __DIR__ . '/includes/site-header.php';
             donation.months.push({ month: data.month, costs: '', manual: '', note: '' });
         }
         donation.months.sort((a, b) => b.month.localeCompare(a.month));
-        const status = byId('paypalStatus');
-        status.textContent = data.admin.paypal_configured
-            ? 'Eingerichtet: Eingegangene PayPal-Zahlungen des Monats werden automatisch gezählt (höchstens alle 30 Minuten abgefragt, PayPal selbst hängt bis zu 3 Stunden hinterher).'
-            : 'Nicht eingerichtet: Ohne Zugangsdaten zählen nur die Beträge „von Hand“. Für die automatische Zählung braucht es ein PayPal-Geschäftskonto und eine App auf developer.paypal.com mit „Transaction search“; Client-ID und Secret kommen als PAYPAL_CLIENT_ID und PAYPAL_CLIENT_SECRET in die config.php auf dem Server (Anleitung im README).';
-        byId('paypalRefresh').hidden = !data.admin.paypal_configured;
         renderDonationSummary();
         renderDonationMonths();
         setDonationDirty(false);
     }
 
-    for (const id of ['donEnabled', 'donShowAmounts', 'donPaypalNet']) byId(id).addEventListener('change', () => setDonationDirty(true));
-    for (const id of ['donPaypalUrl', 'donWeroText', 'donText', 'donPaypalKeyword']) byId(id).addEventListener('input', () => setDonationDirty(true));
+    for (const id of ['donEnabled', 'donShowAmounts']) byId(id).addEventListener('change', () => setDonationDirty(true));
+    for (const id of ['donPaypalUrl', 'donWeroText', 'donText']) byId(id).addEventListener('input', () => setDonationDirty(true));
 
     byId('addDonationMonth').addEventListener('click', () => {
         const latest = donation.months.reduce((max, row) => (row.month > max ? row.month : max), donation.data.month);
@@ -802,8 +774,6 @@ require __DIR__ . '/includes/site-header.php';
                 paypal_url: byId('donPaypalUrl').value,
                 wero_text: byId('donWeroText').value,
                 text: byId('donText').value,
-                paypal_keyword: byId('donPaypalKeyword').value,
-                paypal_net: byId('donPaypalNet').checked,
                 months: donation.months.map(({ month, costs, manual, note }) => ({ month, costs, manual, note })),
             }));
             showToast('Spenden gespeichert.');
@@ -812,22 +782,6 @@ require __DIR__ . '/includes/site-header.php';
             error.hidden = false;
         } finally {
             save.disabled = false;
-        }
-    });
-
-    byId('paypalRefresh').addEventListener('click', async () => {
-        const button = byId('paypalRefresh');
-        button.disabled = true;
-        try {
-            const data = await api('admin_donations_refresh', {});
-            // Ungespeicherte Eingaben nicht überschreiben: nur die Zusammenfassung erneuern
-            donation.data = data;
-            renderDonationSummary();
-            showToast(data.admin.paypal_error ? 'PayPal hat nicht geantwortet.' : 'PayPal-Stand aktualisiert.');
-        } catch (failure) {
-            showToast(failure.message);
-        } finally {
-            button.disabled = false;
         }
     });
 
