@@ -1,4 +1,4 @@
-const APP_VERSION = '2.43.1';
+const APP_VERSION = '2.44.0';
 const CACHE_NAME = 'kellerkinder-static-v' + APP_VERSION;
 // Logo und Icons mit ?v=Version, wie sie die Seiten einbinden: so holt ein neuer
 // Service-Worker sie frisch (auch an Cloudflare vorbei) statt eine alte Kopie zu behalten.

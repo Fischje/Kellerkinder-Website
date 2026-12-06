@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 2.44.0 — Unterstützer-Rolle auf Discord
+
+- **Neu im Adminbereich unter „Spenden“: „Unterstützer (Rolle auf Discord)“.** Pro Spende eine Zeile: Person (aus der Mitgliederliste des Discord-Bots oder per Discord-ID), ab welchem Monat und für wie viele Monate (1–24, z. B. 3 bei einer großen Spende). Daneben steht „gilt bis …“ und ob der Eintrag aktiv ist, später beginnt oder abgelaufen ist. Mehrere Einträge pro Person sind möglich
+- Der Discord-Bot (ab 1.18.0) vergibt die Rolle an alle aktiven Unterstützer und nimmt sie nach Ablauf wieder weg. Er liest dazu `api.php?action=donation_supporters` (nur Discord-IDs; mit `BOT_SHARED_TOKEN` nur für den Bot)
+- `api.php?action=donations` liefert zusätzlich `total_cents` (insgesamt gespendet), `total_since_label` und `supporters_count` (nur die Zahl) – für `/spenden` im Discord
+- Abgelaufene Einträge verschwinden nach 12 Monaten von selbst
+
 ## 2.43.1 — Spenden nur noch von Hand
 
 - **Keine automatische PayPal-Abfrage mehr** (Wunsch: kein PayPal-Geschäftskonto). Kosten und gespendete Beträge trägt ein Admin je Monat von Hand ein; die Spalte heißt jetzt „Gespendet“ und umfasst PayPal, Wero und Bares zusammen

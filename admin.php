@@ -87,6 +87,17 @@ require __DIR__ . '/includes/site-header.php';
                 </div>
                 <button class="secondary-button" id="addDonationMonth" type="button">＋ Monat hinzufügen</button>
 
+                <h3 class="donation-subtitle">Unterstützer (Rolle auf Discord)</h3>
+                <p class="admin-help">Wer hier steht, bekommt vom Discord-Bot die Unterstützer-Rolle – ab dem gewählten Monat für die angegebene Zahl an Monaten (große Spende = mehrere Monate). Danach nimmt der Bot sie wieder weg. Mehrere Einträge für dieselbe Person sind möglich. Die Liste ist unabhängig vom Schalter „Spendenanzeige“; Beträge und Namen sieht niemand außer den Admins.</p>
+                <div class="donation-table-wrap">
+                    <table class="donation-months donation-supporters">
+                        <thead><tr><th scope="col">Person</th><th scope="col">Ab Monat</th><th scope="col">Monate</th><th scope="col">Gilt bis</th><th scope="col"><span class="visually-hidden">Entfernen</span></th></tr></thead>
+                        <tbody id="donationSupporters"></tbody>
+                    </table>
+                </div>
+                <p class="admin-help" id="supporterEmpty" hidden>Noch niemand eingetragen.</p>
+                <button class="secondary-button" id="addSupporter" type="button">＋ Unterstützer hinzufügen</button>
+
                 <h3 class="donation-subtitle">Wege zum Spenden</h3>
                 <div class="donation-fields">
                     <div>
@@ -630,7 +641,7 @@ require __DIR__ . '/includes/site-header.php';
 
     // ===== Laden =====
     // ===== Spenden =====
-    const donation = { data: null, months: [], dirty: false };
+    const donation = { data: null, months: [], supporters: [], roster: [], dirty: false };
 
     function euro(cents) {
         const value = (Number(cents) || 0) / 100;
@@ -663,6 +674,7 @@ require __DIR__ . '/includes/site-header.php';
         const parts = [];
         parts.push(data.has_goal ? `Kosten ${euro(data.costs_cents)}` : 'Keine Kosten eingetragen (ohne Kosten gibt es keinen Balken)');
         parts.push(`gespendet ${euro(data.received_cents)}` + (data.has_goal ? ` = ${data.percent} %` : ''));
+        parts.push(`${data.supporters_count} Unterstützer mit Rolle`);
         box.append(el('p', 'donation-summary-line', parts.join(' · ')));
         if (data.has_goal) {
             const bar = el('div', 'donation-summary-bar');
@@ -746,13 +758,130 @@ require __DIR__ . '/includes/site-header.php';
             donation.months.push({ month: data.month, costs: '', manual: '', note: '' });
         }
         donation.months.sort((a, b) => b.month.localeCompare(a.month));
+        donation.supporters = (data.admin.supporters || []).map(({ id, discord_id, name, from, months }) => ({ id, discord_id, name, from, months }));
         renderDonationSummary();
         renderDonationMonths();
+        renderSupporters();
         setDonationDirty(false);
     }
 
     for (const id of ['donEnabled', 'donShowAmounts']) byId(id).addEventListener('change', () => setDonationDirty(true));
     for (const id of ['donPaypalUrl', 'donWeroText', 'donText']) byId(id).addEventListener('input', () => setDonationDirty(true));
+
+    // ===== Unterstützer (Discord-Rolle) =====
+    const monthAdd = (month, delta) => {
+        const [year, number] = month.split('-').map(Number);
+        const index = year * 12 + number - 1 + delta;
+        return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+    };
+
+    // Discord-Mitglieder kennt der Bot aus der Spielzeit (gleiche Liste wie „Spieler ausblenden“ auf der Spiele-Seite)
+    async function loadRoster() {
+        try {
+            const response = await fetch('api.php?action=playtime_stats&days=0', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            const data = await response.json();
+            donation.roster = Array.isArray(data.roster) ? data.roster.map((member) => ({ id: String(member.id), name: member.name })) : [];
+        } catch (error) {
+            donation.roster = [];
+        }
+        donation.roster.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+        renderSupporters();
+    }
+
+    function renderSupporters() {
+        const body = byId('donationSupporters');
+        body.replaceChildren();
+        byId('supporterEmpty').hidden = donation.supporters.length > 0;
+        if (!donation.data) return;
+        const current = donation.data.month;
+        for (const row of donation.supporters) {
+            const tr = el('tr');
+            // Person: Auswahl aus der Mitgliederliste, sonst Discord-ID von Hand
+            const person = el('th');
+            person.scope = 'row';
+            const select = el('select');
+            select.setAttribute('aria-label', 'Person');
+            // Mitglieder aus der Liste des Bots plus alle schon eingetragenen Personen
+            const known = new Map(donation.roster.map((member) => [member.id, member.name]));
+            for (const entry of donation.supporters) {
+                if (entry.discord_id && !known.has(entry.discord_id)) known.set(entry.discord_id, entry.name || `ID ${entry.discord_id}`);
+            }
+            select.append(new Option('– Person wählen –', ''));
+            for (const [id, name] of [...known.entries()].sort((a, b) => a[1].localeCompare(b[1], 'de'))) select.append(new Option(name, id));
+            select.append(new Option('＋ Andere Person (Discord-ID) …', '__other'));
+            select.value = row.discord_id || '';
+            select.addEventListener('change', () => {
+                if (select.value === '__other') {
+                    const id = (prompt('Discord-ID der Person (in Discord: Entwicklermodus an, Rechtsklick auf die Person → „Benutzer-ID kopieren“):') || '').trim();
+                    if (/^\d{5,25}$/.test(id)) {
+                        row.discord_id = id;
+                        row.name = (prompt('Name zur Anzeige hier im Adminbereich:') || '').trim().slice(0, 60);
+                    } else if (id !== '') {
+                        showToast('Das ist keine gültige Discord-ID (nur Ziffern).');
+                    }
+                } else {
+                    row.discord_id = select.value;
+                    row.name = known.get(select.value) || '';
+                }
+                setDonationDirty(true);
+                renderSupporters();
+            });
+            person.append(select);
+
+            const fromCell = el('td');
+            fromCell.dataset.label = 'Ab Monat';
+            const from = el('select');
+            from.setAttribute('aria-label', 'Ab Monat');
+            const options = new Set();
+            for (let delta = -12; delta <= 12; delta += 1) options.add(monthAdd(current, delta));
+            options.add(row.from);
+            for (const month of [...options].sort()) from.append(new Option(monthLabel(month), month));
+            from.value = row.from;
+            from.addEventListener('change', () => { row.from = from.value; setDonationDirty(true); renderSupporters(); });
+            fromCell.append(from);
+
+            const countCell = el('td');
+            countCell.dataset.label = 'Monate';
+            const count = el('input');
+            count.type = 'number';
+            count.min = '1';
+            count.max = '24';
+            count.value = row.months;
+            count.setAttribute('aria-label', 'Monate');
+            count.addEventListener('change', () => {
+                row.months = Math.max(1, Math.min(24, Number.parseInt(count.value, 10) || 1));
+                setDonationDirty(true);
+                renderSupporters();
+            });
+            countCell.append(count);
+
+            const until = monthAdd(row.from, row.months - 1);
+            const untilCell = el('td', 'donation-until');
+            untilCell.dataset.label = 'Gilt bis';
+            untilCell.append(el('span', '', monthLabel(until)));
+            const state = until < current ? ['abgelaufen', 'is-expired'] : (row.from > current ? ['beginnt später', 'is-later'] : ['aktiv', 'is-active']);
+            untilCell.append(el('small', `donation-state ${state[1]}`, state[0]));
+
+            const remove = el('td');
+            const btn = el('button', 'secondary-button admin-move', '×');
+            btn.type = 'button';
+            btn.setAttribute('aria-label', `${row.name || 'Eintrag'} entfernen`);
+            btn.addEventListener('click', () => {
+                donation.supporters = donation.supporters.filter((item) => item !== row);
+                setDonationDirty(true);
+                renderSupporters();
+            });
+            remove.append(btn);
+            tr.append(person, fromCell, countCell, untilCell, remove);
+            body.append(tr);
+        }
+    }
+
+    byId('addSupporter').addEventListener('click', () => {
+        donation.supporters.unshift({ id: 0, discord_id: '', name: '', from: donation.data.month, months: 1 });
+        setDonationDirty(true);
+        renderSupporters();
+    });
 
     byId('addDonationMonth').addEventListener('click', () => {
         const latest = donation.months.reduce((max, row) => (row.month > max ? row.month : max), donation.data.month);
@@ -775,6 +904,7 @@ require __DIR__ . '/includes/site-header.php';
                 wero_text: byId('donWeroText').value,
                 text: byId('donText').value,
                 months: donation.months.map(({ month, costs, manual, note }) => ({ month, costs, manual, note })),
+                supporters: donation.supporters,
             }));
             showToast('Spenden gespeichert.');
         } catch (failure) {
@@ -812,6 +942,7 @@ require __DIR__ . '/includes/site-header.php';
         renderSettings();
         try {
             applyDonations(await api('donations'));
+            loadRoster();
         } catch (failure) {
             byId('donationSummary').replaceChildren(el('p', 'form-error', failure.message));
         }

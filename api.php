@@ -65,6 +65,11 @@ const DONATION_MONTHS_MAX = 36;
 const DONATION_TEXT_MAX = 300;
 const DONATION_WERO_MAX = 200;
 const DONATION_NOTE_MAX = 80;
+// Unterstützer: bekommen auf Discord eine Rolle, die der Bot vergibt (ab Bot 1.18.0). Ein Eintrag gilt ab einem
+// Monat für 1 bis 24 Monate (große Spende = mehrere Monate). Abgelaufene Einträge bleiben 12 Monate sichtbar.
+const DONATION_SUPPORTERS_MAX = 300;
+const DONATION_SUPPORTER_MONTHS_MAX = 24;
+const DONATION_SUPPORTER_KEEP_MONTHS = 12;
 const DONATION_MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 // Netzje (LAN-Party): genau eine Party mit Stundenplan; Zeiten als lokale Zeit „YYYY-MM-DDTHH:MM“ (Europe/Berlin).
@@ -2526,8 +2531,89 @@ function normalizeDonations($value): array
         'wero_text' => mb_substr(trim((string) ($value['wero_text'] ?? '')), 0, DONATION_WERO_MAX, 'UTF-8'),
         'show_amounts' => array_key_exists('show_amounts', $value) ? (bool) $value['show_amounts'] : true,
         'months' => $months,
+        'supporters' => normalizeDonationSupporters($value['supporters'] ?? []),
         'updated_at' => is_string($value['updated_at'] ?? null) ? $value['updated_at'] : null,
     ];
+}
+
+/** Monat 'YYYY-MM' als fortlaufende Zahl (zum Rechnen), und zurück. */
+function donationMonthIndex(string $month): int
+{
+    [$year, $number] = array_map('intval', explode('-', $month));
+    return $year * 12 + $number - 1;
+}
+
+function donationMonthFromIndex(int $index): string
+{
+    return sprintf('%04d-%02d', intdiv($index, 12), $index % 12 + 1);
+}
+
+/** Letzter Monat, in dem ein Unterstützer-Eintrag gilt. */
+function donationSupporterUntil(array $entry): string
+{
+    return donationMonthFromIndex(donationMonthIndex($entry['from']) + $entry['months'] - 1);
+}
+
+/** Gilt der Eintrag im Monat $month? */
+function donationSupporterActive(array $entry, string $month): bool
+{
+    $index = donationMonthIndex($month);
+    $from = donationMonthIndex($entry['from']);
+    return $index >= $from && $index < $from + $entry['months'];
+}
+
+/**
+ * Unterstützer-Einträge in fester Form: [{id, discord_id, name, from 'YYYY-MM', months 1–24}], neueste zuerst.
+ * Einträge, die seit mehr als 12 Monaten abgelaufen sind, fallen weg.
+ */
+function normalizeDonationSupporters($value): array
+{
+    $current = donationMonthIndex(donationCurrentMonth());
+    $result = [];
+    $nextId = 1;
+    foreach (is_array($value) ? $value : [] as $entry) {
+        $nextId = max($nextId, 1 + (int) (is_array($entry) ? ($entry['id'] ?? 0) : 0));
+    }
+    foreach (is_array($value) ? $value : [] as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+        $discordId = (string) ($entry['discord_id'] ?? '');
+        $from = (string) ($entry['from'] ?? '');
+        if (!preg_match('/^\d{5,25}$/', $discordId) || !validDonationMonth($from)) {
+            continue;
+        }
+        $months = max(1, min(DONATION_SUPPORTER_MONTHS_MAX, (int) ($entry['months'] ?? 1)));
+        if (donationMonthIndex($from) + $months - 1 < $current - DONATION_SUPPORTER_KEEP_MONTHS) {
+            continue;
+        }
+        $id = (int) ($entry['id'] ?? 0);
+        if ($id < 1) {
+            $id = $nextId++;
+        }
+        $result[] = [
+            'id' => $id,
+            'discord_id' => $discordId,
+            'name' => mb_substr(trim((string) ($entry['name'] ?? '')), 0, 60, 'UTF-8'),
+            'from' => $from,
+            'months' => $months,
+        ];
+    }
+    usort($result, static fn(array $a, array $b): int => strcmp($b['from'], $a['from']) ?: $b['id'] <=> $a['id']);
+    return array_slice($result, 0, DONATION_SUPPORTERS_MAX);
+}
+
+/** Discord-IDs aller Unterstützer, deren Eintrag im Monat gilt (ohne Doppelte). */
+function donationActiveSupporterIds(array $donations, string $month): array
+{
+    $ids = [];
+    foreach ($donations['supporters'] as $entry) {
+        if (donationSupporterActive($entry, $month)) {
+            $ids[$entry['discord_id']] = true;
+        }
+    }
+    // array_keys macht aus Ziffern-Schlüsseln Zahlen; Discord-IDs müssen Text bleiben (JavaScript rundet so große Zahlen)
+    return array_map('strval', array_keys($ids));
 }
 
 /** Kosten eines Monats: eigener Wert, sonst der letzte frühere Monat mit Kosten (Kosten laufen weiter, bis sie sich ändern). */
@@ -2561,6 +2647,15 @@ function donationsResponse(array $store, bool $loggedIn, bool $isAdmin): array
     $costs = donationCostsFor($donations, $month);
     $received = $donations['months'][$month]['manual'] ?? 0;
     $showAmounts = $donations['show_amounts'] || $isAdmin;
+    // Insgesamt gespendet: alle eingetragenen Monate bis einschließlich des laufenden
+    $total = 0;
+    $firstMonth = null;
+    foreach ($donations['months'] as $key => $entry) {
+        if ($key <= $month && $entry['manual'] > 0) {
+            $total += $entry['manual'];
+            $firstMonth ??= $key;
+        }
+    }
     $out += [
         'month' => $month,
         'month_label' => donationMonthLabel($month),
@@ -2569,6 +2664,10 @@ function donationsResponse(array $store, bool $loggedIn, bool $isAdmin): array
         'show_amounts' => $donations['show_amounts'],
         'costs_cents' => $showAmounts ? $costs : null,
         'received_cents' => $showAmounts ? $received : null,
+        'total_cents' => $showAmounts ? $total : null,
+        'total_since_label' => $firstMonth === null ? null : donationMonthLabel($firstMonth),
+        // Nur die Zahl, keine Namen
+        'supporters_count' => count(donationActiveSupporterIds($donations, $month)),
         'note' => $donations['months'][$month]['note'] ?? '',
         'text' => $donations['text'],
         'paypal_url' => $donations['paypal_url'],
@@ -2583,8 +2682,13 @@ function donationsResponse(array $store, bool $loggedIn, bool $isAdmin): array
             $months[] = ['month' => $key, 'label' => donationMonthLabel($key)] + $entry;
         }
         $out['admin'] = [
-            'settings' => array_diff_key($donations, ['months' => true]),
+            'settings' => array_diff_key($donations, ['months' => true, 'supporters' => true]),
             'months' => $months,
+            'supporters' => array_map(static fn(array $entry): array => $entry + [
+                'until' => donationSupporterUntil($entry),
+                'until_label' => donationMonthLabel(donationSupporterUntil($entry)),
+                'active' => donationSupporterActive($entry, $month),
+            ], $donations['supporters']),
         ];
     }
     return $out;
@@ -2618,6 +2722,29 @@ function validateDonationsInput(array $payload): array
         }
         $months[$month] = ['costs' => $costs, 'manual' => $manual ?? 0, 'note' => (string) ($row['note'] ?? '')];
     }
+    $supporters = [];
+    $supporterRows = is_array($payload['supporters'] ?? null) ? $payload['supporters'] : [];
+    if (count($supporterRows) > DONATION_SUPPORTERS_MAX) {
+        return [null, 'Es lassen sich höchstens ' . DONATION_SUPPORTERS_MAX . ' Unterstützer-Einträge speichern.'];
+    }
+    foreach ($supporterRows as $row) {
+        $row = is_array($row) ? $row : [];
+        $discordId = trim((string) ($row['discord_id'] ?? ''));
+        $name = trim((string) ($row['name'] ?? ''));
+        $label = $name !== '' ? $name : 'Ein Unterstützer';
+        if (!preg_match('/^\d{5,25}$/', $discordId)) {
+            return [null, $label . ': Bitte eine Person aus der Liste wählen oder eine gültige Discord-ID eingeben.'];
+        }
+        $from = (string) ($row['from'] ?? '');
+        if (!validDonationMonth($from)) {
+            return [null, $label . ': Der Startmonat ist ungültig.'];
+        }
+        $count = filter_var($row['months'] ?? null, FILTER_VALIDATE_INT);
+        if ($count === false || $count < 1 || $count > DONATION_SUPPORTER_MONTHS_MAX) {
+            return [null, $label . ': Die Dauer muss zwischen 1 und ' . DONATION_SUPPORTER_MONTHS_MAX . ' Monaten liegen.'];
+        }
+        $supporters[] = ['id' => max(0, (int) ($row['id'] ?? 0)), 'discord_id' => $discordId, 'name' => $name, 'from' => $from, 'months' => $count];
+    }
     return [normalizeDonations([
         'enabled' => !empty($payload['enabled']),
         'text' => (string) ($payload['text'] ?? ''),
@@ -2625,6 +2752,7 @@ function validateDonationsInput(array $payload): array
         'wero_text' => (string) ($payload['wero_text'] ?? ''),
         'show_amounts' => !empty($payload['show_amounts']),
         'months' => $months,
+        'supporters' => $supporters,
         'updated_at' => gmdate('c'),
     ]), null];
 }
@@ -5138,6 +5266,16 @@ if ($action === 'gameservers_config') {
         'port' => $server['query_port'] > 0 ? $server['query_port'] : $server['port'],
         'query' => $server['query'],
     ] + ($server['query'] === 'rcon' && $sendSecrets ? ['secret' => $server['query_secret']] : []), $configStore['gameservers'])]);
+}
+
+if ($action === 'donation_supporters') {
+    // Wird vom Discord-Bot abgefragt (ab 1.18.0): wer im laufenden Monat die Unterstützer-Rolle bekommt.
+    // Nur Discord-IDs, keine Namen und keine Beträge; mit BOT_SHARED_TOKEN nur für den Bot lesbar.
+    requireBotToken();
+    session_write_close();
+    $supporterDonations = normalizeDonations(readStore()['donations'] ?? []);
+    $supporterMonth = donationCurrentMonth();
+    respond(['ok' => true, 'month' => $supporterMonth, 'ids' => donationActiveSupporterIds($supporterDonations, $supporterMonth)]);
 }
 
 if ($action === 'stats_exclusions') {

@@ -171,11 +171,19 @@ Server und Netzje). Alles wird im Adminbereich unter „Spenden“ von Hand eing
   Besucher sehen nur den Prozentwert. Unter dem Balken steht, wann zuletzt gespeichert wurde.
 - Ohne Kosten im Monat gibt es keinen Balken, ohne eingeschaltete Anzeige gar nichts (Admins sehen einen Hinweis).
 
+**Unterstützer-Rolle auf Discord** (ab Discord-Bot 1.18.0): Im selben Bereich trägt ein Admin unter „Unterstützer“
+ein, wer **ab welchem Monat** für **wie viele Monate** (1–24) Unterstützer ist – eine große Spende kann also gleich
+mehrere Monate abdecken. Die Person wählt man aus der Mitgliederliste des Bots (dieselbe wie bei „Spieler ausblenden“)
+oder gibt die Discord-ID ein. Der Bot fragt `api.php?action=donation_supporters` ab (nur Discord-IDs, mit
+`BOT_SHARED_TOKEN` nur für den Bot lesbar), vergibt die Rolle und nimmt sie nach Ablauf wieder weg. Einträge, die
+seit mehr als 12 Monaten abgelaufen sind, verschwinden. `/spenden` im Discord zeigt den Stand des Monats, die
+Gesamtsumme, die Zahl der Unterstützer (ohne Namen) und den Link zur Server-Seite.
+
 Bewusst ohne automatische Abfrage: Die PayPal-Schnittstelle bräuchte ein Geschäftskonto, Wero hat für Privatkonten
 keine Schnittstelle.
 
-API: `api.php?action=donations` (öffentlich; Admins bekommen zusätzlich die Einstellungen),
-`admin_save_donations` (nur Admins).
+API: `api.php?action=donations` (öffentlich; Admins bekommen zusätzlich die Einstellungen und Unterstützer),
+`admin_save_donations` (nur Admins), `donation_supporters` (für den Bot).
 
 ## Spielwünsche
 
