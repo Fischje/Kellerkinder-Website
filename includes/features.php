@@ -13,6 +13,7 @@ const FEATURE_SIDEBAR_BOXES = [
     'games' => 'Meist gespielt',
     'blog' => 'Neu im Blog',
     'servers' => 'Unsere Server',
+    'donations' => 'Spenden (Serverkosten)',
     'netzje' => 'Nächste Netzje',
 ];
 
@@ -32,12 +33,16 @@ const FEATURE_SIDEBAR_PAGES = [
  * Standard: Ein Kasten erscheint überall außer auf „seiner“ Seite (dort steht der Inhalt schon),
  * „Neu im Blog“ nicht auf Home (dort stehen die neuesten Beiträge unter dem Text) und auf der
  * Netzje-Seite gar keine Kästen (Wunsch: volle Breite für Party und Stundenplan).
+ * „Spenden“ nicht auf der Server-Seite, dort steht die Anzeige schon über den Servern.
  */
 function featureSidebarDefaultPages(string $box): array
 {
     $hidden = ['netzje', $box];
     if ($box === 'blog') {
         $hidden[] = 'home';
+    }
+    if ($box === 'donations') {
+        $hidden[] = 'servers';
     }
     return array_values(array_diff(array_keys(FEATURE_SIDEBAR_PAGES), $hidden));
 }

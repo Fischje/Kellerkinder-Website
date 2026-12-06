@@ -95,4 +95,65 @@
 
         .server-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 15px; }
         .server-form-hint { margin: 4px 0 0; opacity: .65; font-size: .8rem; }
+        /* ===== Spenden gegen die Serverkosten (über den Servern, Daten: api.php?action=donations) ===== */
+        .donation-panel {
+            display: grid;
+            gap: 10px;
+            margin-top: 18px;
+            padding: 24px;
+            color: #c9ced8;
+            background: #1c1f25;
+            box-shadow: inset 0 -4px 0 var(--accent);
+        }
+
+        .donation-panel[hidden] { display: none; }
+        .donation-panel.is-off { opacity: .85; box-shadow: inset 0 -4px 0 #8e95a1; }
+        .donation-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+
+        .donation-tag {
+            padding: 4px 10px;
+            color: var(--accent-ink);
+            background: var(--accent);
+            font-family: var(--font-ui);
+            font-size: .7rem;
+            font-weight: 800;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+        }
+
+        .donation-panel.is-off .donation-tag { color: #fff; background: #5b616d; }
+        .donation-edit { color: #c9ced8; font-size: .85rem; font-weight: 700; }
+        .donation-edit:hover { color: var(--accent); }
+
+        .donation-title {
+            margin: 4px 0 0;
+            color: #fff;
+            font-family: var(--font-ui);
+            font-size: clamp(1.35rem, 3vw, 1.9rem);
+            font-weight: 900;
+            line-height: 1.15;
+            text-transform: uppercase;
+        }
+
+        .donation-text { margin: 0; line-height: 1.6; white-space: pre-line; }
+        .donation-bar { height: 12px; margin: 6px 0 0; background: rgba(255, 255, 255, .12); }
+        .donation-bar[hidden] { display: none; }
+        .donation-bar span { display: block; height: 100%; background: var(--accent); transition: width .6s ease; }
+        .donation-meta { margin: 0; color: #fff; font-weight: 700; }
+        .donation-meta[hidden], .donation-text[hidden], .donation-foot[hidden] { display: none; }
+        .donation-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+        .donation-actions a.primary-button { display: inline-flex; align-items: center; text-decoration: none; }
+        .donation-actions [hidden] { display: none; }
+        .donation-actions .secondary-button { color: #fff; background: transparent; border: 1px solid rgba(255, 255, 255, .35); }
+        .donation-actions .secondary-button:hover { border-color: var(--accent); color: var(--accent); }
+
+        .donation-wero { padding: 12px 14px; border: 1px solid rgba(255, 255, 255, .18); background: rgba(255, 255, 255, .05); }
+        .donation-wero[hidden] { display: none; }
+        .donation-wero p { margin: 0; }
+        .donation-wero p + p { margin-top: 6px; }
+        .donation-wero-label { color: #a8afbb; font-size: .9rem; }
+        .donation-wero-label a { color: var(--accent); }
+        .donation-wero-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+        .donation-wero-line strong { color: #fff; font-size: 1.05rem; overflow-wrap: anywhere; }
+        .donation-foot { margin: 2px 0 0; color: #8e95a1; font-size: .8rem; }
     </style>

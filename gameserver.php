@@ -49,6 +49,24 @@ require __DIR__ . '/includes/site-header.php';
 
 <main class="page-shell">
 
+    <?php /* Spenden gegen die Serverkosten des Monats; erscheint nur, wenn ein Admin sie im Adminbereich einschaltet */ ?>
+    <section class="donation-panel" id="spenden" hidden aria-labelledby="donationTitle">
+        <div class="donation-head">
+            <span class="donation-tag" id="donationMonth"></span>
+            <a class="donation-edit" id="donationEdit" href="admin.php#spenden" hidden>Bearbeiten</a>
+        </div>
+        <h2 class="donation-title" id="donationTitle"></h2>
+        <p class="donation-text" id="donationText" hidden></p>
+        <div class="donation-bar" id="donationBar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Spenden im Verhältnis zu den Kosten" hidden><span></span></div>
+        <p class="donation-meta" id="donationMeta" hidden></p>
+        <div class="donation-actions">
+            <a class="primary-button" id="donationPaypal" href="#" target="_blank" rel="noopener noreferrer" hidden>Mit PayPal spenden ↗</a>
+            <button class="secondary-button" id="donationWeroButton" type="button" aria-expanded="false" aria-controls="donationWero" hidden>Mit Wero spenden</button>
+        </div>
+        <div class="donation-wero" id="donationWero" hidden></div>
+        <p class="donation-foot" id="donationFoot" hidden></p>
+    </section>
+
     <section class="server-panel">
         <div class="server-head">
             <h2 class="section-title"><span class="accent">Unsere</span> Gameserver</h2>
@@ -389,6 +407,107 @@ require __DIR__ . '/includes/site-header.php';
         button.addEventListener('click', () => byId(button.dataset.closeDialog).close());
     }
 
+    // ===== Spenden gegen die Serverkosten =====
+    function euro(cents) {
+        const value = (Number(cents) || 0) / 100;
+        return value.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+    }
+
+    function renderDonations(data) {
+        const panel = byId('spenden');
+        if (!data.enabled) {
+            // Admins sehen einen Hinweis, wie man die Anzeige einschaltet
+            panel.hidden = !data.is_admin;
+            if (data.is_admin) {
+                panel.classList.add('is-off');
+                byId('donationMonth').textContent = 'Nur für Admins sichtbar';
+                byId('donationTitle').textContent = 'Spendenanzeige ist aus';
+                byId('donationText').textContent = 'Im Adminbereich unter „Spenden“ lassen sich Kosten, PayPal-Link und Wero-Hinweis eintragen und die Anzeige einschalten.';
+                byId('donationText').hidden = false;
+                byId('donationEdit').hidden = false;
+            }
+            return;
+        }
+        panel.classList.remove('is-off');
+        const percent = Math.max(0, Number(data.percent) || 0);
+        const amounts = data.costs_cents !== null && data.costs_cents !== undefined;
+        byId('donationMonth').textContent = `Serverkosten ${data.month_label}`;
+        byId('donationTitle').textContent = !data.has_goal
+            ? 'Unterstütze unsere Server'
+            : (percent >= 100 ? `${percent} % gedeckt – danke an alle!` : `${percent} % der Kosten gedeckt`);
+        byId('donationText').textContent = data.text || '';
+        byId('donationText').hidden = !data.text;
+
+        const bar = byId('donationBar');
+        bar.hidden = !data.has_goal;
+        bar.classList.toggle('is-full', percent >= 100);
+        bar.firstElementChild.style.width = `${Math.min(100, percent)}%`;
+        bar.setAttribute('aria-valuenow', String(Math.min(100, percent)));
+
+        const meta = byId('donationMeta');
+        const parts = [];
+        if (data.has_goal && amounts) {
+            parts.push(`${euro(data.received_cents)} von ${euro(data.costs_cents)} gespendet`);
+            const missing = data.costs_cents - data.received_cents;
+            if (missing > 0) parts.push(`noch ${euro(missing)}`);
+        }
+        if (data.note) parts.push(data.note);
+        meta.textContent = parts.join(' · ');
+        meta.hidden = parts.length === 0;
+
+        const paypal = byId('donationPaypal');
+        paypal.hidden = !data.paypal_url;
+        if (data.paypal_url) paypal.href = data.paypal_url;
+
+        const weroButton = byId('donationWeroButton');
+        const wero = byId('donationWero');
+        weroButton.hidden = !data.has_wero;
+        wero.replaceChildren();
+        if (data.has_wero && data.wero_text) {
+            wero.append(el('p', 'donation-wero-label', 'In der Wero- oder Banking-App senden an:'));
+            const line = el('p', 'donation-wero-line');
+            line.append(el('strong', '', data.wero_text), ' ', miniButton('Kopieren', () => copyText(data.wero_text, 'Wero-Angabe')));
+            wero.append(line);
+        } else if (data.has_wero) {
+            const hint = el('p', 'donation-wero-label');
+            hint.append(document.createTextNode('Wohin du per Wero senden kannst, siehst du, wenn du angemeldet bist – '));
+            const link = el('a', '', 'zur Anmeldung');
+            link.href = 'kalender.php#anmelden';
+            hint.append(link, '.');
+            wero.append(hint);
+        }
+
+        const foot = byId('donationFoot');
+        const notes = [];
+        if (data.paypal && data.paypal.configured) {
+            notes.push('PayPal-Spenden zählen automatisch, PayPal meldet sie mit bis zu 3 Stunden Verzögerung');
+            if (data.paypal.updated_at) {
+                notes.push(`Stand ${new Date(data.paypal.updated_at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} Uhr`);
+            }
+        }
+        if (data.has_wero) notes.push('Wero-Spenden trägt ein Admin von Hand nach');
+        foot.textContent = notes.join(' · ');
+        foot.hidden = notes.length === 0;
+
+        byId('donationEdit').hidden = !data.is_admin;
+        panel.hidden = false;
+    }
+
+    byId('donationWeroButton').addEventListener('click', () => {
+        const wero = byId('donationWero');
+        wero.hidden = !wero.hidden;
+        byId('donationWeroButton').setAttribute('aria-expanded', String(!wero.hidden));
+    });
+
+    async function loadDonations() {
+        try {
+            renderDonations(await api('donations'));
+        } catch {
+            // Ohne Spendenanzeige geht es weiter; die Server sind wichtiger
+        }
+    }
+
+    loadDonations();
     load();
     setInterval(() => { if (!document.hidden && !dialog.open) load(); }, REFRESH_MS);
 

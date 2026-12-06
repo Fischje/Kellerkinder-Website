@@ -1,5 +1,5 @@
 // Seitenleiste „Kurz & knapp“ (includes/site-footer.php): füllt die Kästen
-// Meist gespielt, Neu im Blog, Unsere Server und Nächste Netzje über die
+// Meist gespielt, Neu im Blog, Unsere Server, Spenden und Nächste Netzje über die
 // öffentlichen API-Aktionen. Welche Kästen auf welcher Seite stehen, legt
 // site-footer.php fest (Schalter auf admin.php); Kästen ohne Daten bleiben versteckt.
 // Außerdem auf allen Seiten: Account-Knopf in der Kopfleiste (Anmelden bzw. Account-Menü
@@ -170,6 +170,28 @@
             list.appendChild(row({ href: 'gameserver.php', image: server.icon || '', placeholder: '🖥️', title: server.name, sub, dot }));
         }
         show('servers');
+    }
+
+    function euro(cents) {
+        const value = (Number(cents) || 0) / 100;
+        return value.toLocaleString('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: Number.isInteger(value) ? 0 : 2 });
+    }
+
+    // Spenden gegen die Serverkosten des Monats; nur wenn eingeschaltet und Kosten eingetragen sind
+    async function loadDonations() {
+        const data = await getJson('donations');
+        if (!data || !data.enabled || !data.has_goal) return;
+        const section = box('donations');
+        const percent = Math.max(0, Number(data.percent) || 0);
+        section.querySelector('[data-month]').textContent = data.month_label;
+        section.querySelector('[data-percent]').textContent = percent >= 100 ? `${percent} % – Danke!` : `${percent} % gedeckt`;
+        const bar = section.querySelector('[data-bar]');
+        bar.firstElementChild.style.width = `${Math.min(100, percent)}%`;
+        bar.setAttribute('aria-valuenow', String(Math.min(100, percent)));
+        section.querySelector('[data-meta]').textContent = data.costs_cents !== null && data.costs_cents !== undefined
+            ? `${euro(data.received_cents)} von ${euro(data.costs_cents)} gespendet`
+            : 'der monatlichen Serverkosten';
+        show('donations');
     }
 
     // ===== Account-Knopf & Menüpunkt „Admin“ =====
@@ -398,7 +420,7 @@
         });
     }
 
-    const loaders = { games: loadGames, netzje: loadNetzje, blog: loadBlog, servers: loadServers };
+    const loaders = { games: loadGames, netzje: loadNetzje, blog: loadBlog, servers: loadServers, donations: loadDonations };
     for (const [name, loader] of Object.entries(loaders)) {
         if (box(name)) loader();
     }

@@ -56,6 +56,18 @@ foreach (($showSidebar ?? true) ? siteFeatures()['sidebar'] : [] as $entry) {
         <ul class="sidebar-list" data-list></ul>
         <a class="sidebar-more" href="gameserver.php">Alle Server</a>
     </section>
+<?php elseif ($sidebarBox === 'donations'): ?>
+    <?php /* Erscheint nur, wenn ein Admin die Spendenanzeige eingeschaltet und Kosten für den Monat eingetragen hat */ ?>
+    <section class="sidebar-section" data-box="donations" hidden>
+        <h2 class="sidebar-title">Serverkosten</h2>
+        <a class="sidebar-feature sidebar-donation" href="gameserver.php#spenden">
+            <span class="sidebar-feature-tag" data-month></span>
+            <strong data-percent></strong>
+            <span class="sidebar-seatbar" data-bar role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Spenden im Verhältnis zu den Kosten"><span></span></span>
+            <span class="sidebar-feature-meta" data-meta></span>
+        </a>
+        <a class="sidebar-more" href="gameserver.php#spenden">Jetzt spenden</a>
+    </section>
 <?php elseif ($sidebarBox === 'netzje'): ?>
     <section class="sidebar-section" data-box="netzje" hidden>
         <h2 class="sidebar-title">Nächste Netzje</h2>

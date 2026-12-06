@@ -1223,6 +1223,44 @@ if (!isset($backgroundImages) || !is_array($backgroundImages)) { $backgroundImag
         .admin-savebar .form-error { flex: 1 1 100%; }
         .admin-dirty { color: #8a5a00; font-size: .85rem; font-weight: 700; }
 
+        /* Adminbereich „Spenden“ (admin.php): Zusammenfassung, Monatstabelle, Felder */
+        .donation-summary { display: grid; gap: 6px; margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--line); background: var(--panel-strong); }
+        .donation-summary:empty { display: none; }
+        .donation-summary p { margin: 0; }
+        .donation-summary-line { color: var(--muted); font-weight: 600; }
+        .donation-summary-bar { height: 8px; background: var(--line); }
+        .donation-summary-bar span { display: block; height: 100%; background: var(--accent); }
+        .donation-form { display: grid; gap: 14px; }
+        .donation-form .admin-help { margin: 0; }
+        .donation-subtitle { margin: 12px 0 0; font-family: var(--font-ui); font-size: 1rem; font-weight: 900; text-transform: uppercase; }
+        .donation-table-wrap { overflow-x: auto; }
+        .donation-months { width: 100%; min-width: 560px; border-collapse: collapse; }
+        .donation-months th, .donation-months td { padding: 6px 8px 6px 0; text-align: left; vertical-align: middle; }
+        .donation-months thead th { color: var(--muted); font-family: var(--font-ui); font-size: .7rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+        .donation-months tbody th { white-space: nowrap; font-weight: 800; }
+        .donation-months tbody th small { display: block; }
+        .donation-months input { width: 100%; min-width: 80px; }
+        .donation-months td:last-child { width: 52px; }
+        #addDonationMonth { justify-self: start; }
+        .donation-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; align-items: start; }
+        .donation-fields > div { display: grid; gap: 6px; }
+        .donation-field-wide { grid-column: 1 / -1; }
+        .donation-fields .field-help { margin: 0; color: var(--muted); }
+        .donation-savebar { margin: 4px 0 0; }
+        @media (max-width: 720px) {
+            .donation-fields { grid-template-columns: minmax(0, 1fr); }
+            /* Monatstabelle als Karten untereinander */
+            .donation-months { min-width: 0; }
+            .donation-months thead { display: none; }
+            .donation-months tbody { display: grid; gap: 10px; }
+            .donation-months tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 52px; gap: 8px; padding: 10px; border: 1px solid var(--line); background: var(--panel-strong); }
+            .donation-months th, .donation-months td { padding: 0; background: transparent; }
+            .donation-months tbody th { grid-column: 1 / 3; align-self: center; }
+            .donation-months td:last-child { grid-column: 3; grid-row: 1; width: auto; }
+            .donation-months td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; color: var(--muted); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+            .donation-months td[data-label="Notiz"] { grid-column: 1 / -1; }
+        }
+
         .admin-netzje-summary { margin: 0 0 14px; }
         .admin-request-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
         .admin-request {

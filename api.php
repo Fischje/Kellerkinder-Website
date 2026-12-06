@@ -57,6 +57,22 @@ const STATS_EXCLUDED_MAX = 200;
 // (abgeleitet aus BOT_STATS_URL: …/api/stats → …/api/gameservers).
 const GAMESERVER_MAX = 30;
 
+// Spenden (Server-Seite und Kasten „Spenden“ der Seitenleiste): Kosten je Monat und von Hand
+// eingetragene Eingänge (z. B. Wero, bar) stehen im Store unter „donations“. PayPal-Eingänge holt
+// die Seite selbst über die PayPal-Schnittstelle (Transaction Search), wenn PAYPAL_CLIENT_ID und
+// PAYPAL_CLIENT_SECRET in config.php stehen (PayPal-Geschäftskonto nötig). Wero bietet dafür keine
+// Schnittstelle, darum dort Eingabe von Hand.
+const DONATION_AMOUNT_MAX_CENTS = 10000000; // 100.000 €
+const DONATION_MONTHS_MAX = 36;
+const DONATION_TEXT_MAX = 300;
+const DONATION_WERO_MAX = 200;
+const DONATION_NOTE_MAX = 80;
+const DONATION_KEYWORD_MAX = 40;
+const PAYPAL_CACHE_TTL_SECONDS = 1800;   // PayPal-Summe höchstens alle 30 Minuten neu holen
+const PAYPAL_RETRY_SECONDS = 300;        // nach einem Fehler frühestens nach 5 Minuten wieder fragen
+const PAYPAL_MAX_PAGES = 10;             // je Seite bis zu 500 Buchungen
+const DONATION_MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
 // Netzje (LAN-Party): genau eine Party mit Stundenplan; Zeiten als lokale Zeit „YYYY-MM-DDTHH:MM“ (Europe/Berlin).
 const NETZJE_SLOTS_MAX = 120;
 const NETZJE_PROPOSALS_PER_USER = 10;
@@ -2428,6 +2444,375 @@ function validateGameserverInput(array $payload): array
 }
 
 /** Adresse der Gameserver-Abfrage des Bots, abgeleitet aus BOT_STATS_URL; null = Bot nicht eingerichtet. */
+// ===== Spenden =====
+
+function validDonationMonth(string $month): bool
+{
+    return preg_match('/^(20\d{2})-(0[1-9]|1[0-2])$/', $month) === 1;
+}
+
+function donationCurrentMonth(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m');
+}
+
+function donationMonthLabel(string $month): string
+{
+    [$year, $number] = array_map('intval', explode('-', $month));
+    return DONATION_MONTH_NAMES[$number - 1] . ' ' . $year;
+}
+
+/** Link zum Spenden per PayPal: nur https und nur PayPal-Adressen (paypal.me, paypal.com). Leer = kein Link. */
+function validDonationPaypalUrl($value): ?string
+{
+    $url = trim((string) $value);
+    if ($url === '') {
+        return '';
+    }
+    if (preg_match('#^(?:www\.)?paypal\.me/#i', $url)) {
+        $url = 'https://' . $url;
+    }
+    $parts = parse_url($url);
+    $host = strtolower((string) ($parts['host'] ?? ''));
+    if (strlen($url) > 300 || ($parts['scheme'] ?? '') !== 'https' || !in_array($host, ['paypal.me', 'www.paypal.me', 'paypal.com', 'www.paypal.com'], true)) {
+        return null;
+    }
+    return $url;
+}
+
+/** Betrag in Euro aus der Eingabe („12,50“, „12.50“, „1.234,56 €“) als Cent; '' → null (= leer), ungültig → false. */
+function parseEuroCents($value)
+{
+    if (is_int($value) || is_float($value)) {
+        $value = number_format((float) $value, 2, '.', '');
+    }
+    $raw = str_replace([' ', "\u{00A0}", '€'], '', trim((string) $value));
+    if ($raw === '') {
+        return null;
+    }
+    if (str_contains($raw, ',')) {
+        $raw = str_replace(['.', ','], ['', '.'], $raw);
+    }
+    if (!preg_match('/^\d{1,6}(?:\.\d{1,2})?$/', $raw)) {
+        return false;
+    }
+    $cents = (int) round(((float) $raw) * 100);
+    return $cents <= DONATION_AMOUNT_MAX_CENTS ? $cents : false;
+}
+
+/**
+ * Spenden-Einstellungen in fester Form. months: 'YYYY-MM' => costs (Cent oder null = wie der Monat davor),
+ * manual (Cent, von Hand eingetragen, z. B. Wero oder bar), note (z. B. „Server + Domain“). Neueste zuerst gekürzt.
+ */
+function normalizeDonations($value): array
+{
+    $value = is_array($value) ? $value : [];
+    $months = [];
+    foreach (is_array($value['months'] ?? null) ? $value['months'] : [] as $month => $entry) {
+        $month = (string) $month;
+        if (!validDonationMonth($month) || !is_array($entry)) {
+            continue;
+        }
+        $costs = $entry['costs'] ?? null;
+        $months[$month] = [
+            'costs' => $costs === null ? null : max(0, min(DONATION_AMOUNT_MAX_CENTS, (int) $costs)),
+            'manual' => max(0, min(DONATION_AMOUNT_MAX_CENTS, (int) ($entry['manual'] ?? 0))),
+            'note' => mb_substr(trim((string) ($entry['note'] ?? '')), 0, DONATION_NOTE_MAX, 'UTF-8'),
+        ];
+    }
+    krsort($months, SORT_STRING);
+    $months = array_slice($months, 0, DONATION_MONTHS_MAX, true);
+    ksort($months, SORT_STRING);
+    $paypalUrl = validDonationPaypalUrl($value['paypal_url'] ?? '');
+    return [
+        'enabled' => !empty($value['enabled']),
+        'text' => mb_substr(trim((string) ($value['text'] ?? '')), 0, DONATION_TEXT_MAX, 'UTF-8'),
+        'paypal_url' => $paypalUrl ?? '',
+        'wero_text' => mb_substr(trim((string) ($value['wero_text'] ?? '')), 0, DONATION_WERO_MAX, 'UTF-8'),
+        'show_amounts' => array_key_exists('show_amounts', $value) ? (bool) $value['show_amounts'] : true,
+        'paypal_net' => !empty($value['paypal_net']),
+        'paypal_keyword' => mb_substr(trim((string) ($value['paypal_keyword'] ?? '')), 0, DONATION_KEYWORD_MAX, 'UTF-8'),
+        'months' => $months,
+        'updated_at' => is_string($value['updated_at'] ?? null) ? $value['updated_at'] : null,
+    ];
+}
+
+/** Kosten eines Monats: eigener Wert, sonst der letzte frühere Monat mit Kosten (Kosten laufen weiter, bis sie sich ändern). */
+function donationCostsFor(array $donations, string $month): int
+{
+    $costs = 0;
+    foreach ($donations['months'] as $key => $entry) {
+        if ($key > $month) {
+            break;
+        }
+        if ($entry['costs'] !== null) {
+            $costs = $entry['costs'];
+        }
+    }
+    return $costs;
+}
+
+function paypalConfigured(): bool
+{
+    return defined('PAYPAL_CLIENT_ID') && (string) PAYPAL_CLIENT_ID !== ''
+        && defined('PAYPAL_CLIENT_SECRET') && (string) PAYPAL_CLIENT_SECRET !== '';
+}
+
+/** Anfrage an PayPal; liefert [HTTP-Status, JSON] oder [0, null], wenn PayPal nicht erreichbar ist. */
+function paypalRequest(string $method, string $path, array $headers, ?string $body = null): array
+{
+    // PAYPAL_API_BASE: https://api-m.sandbox.paypal.com für die Sandbox oder eine Attrappe für lokale Tests
+    $base = defined('PAYPAL_API_BASE') && (string) PAYPAL_API_BASE !== '' ? rtrim((string) PAYPAL_API_BASE, '/') : 'https://api-m.paypal.com';
+    $headers[] = 'Accept: application/json';
+    $headers[] = 'User-Agent: Kellerkinder-Kalender/1.0';
+    $context = stream_context_create(['http' => [
+        'method' => $method,
+        'timeout' => 10,
+        'ignore_errors' => true,
+        'header' => implode("\r\n", $headers) . "\r\n",
+        'content' => $body ?? '',
+    ]]);
+    $raw = @file_get_contents($base . $path, false, $context);
+    if ($raw === false) {
+        return [0, null];
+    }
+    $status = 0;
+    $responseHeaders = function_exists('http_get_last_response_headers') ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
+    foreach ($responseHeaders as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $match)) {
+            $status = (int) $match[1];
+        }
+    }
+    $data = json_decode($raw, true);
+    return [$status, is_array($data) ? $data : null];
+}
+
+/**
+ * Summe der PayPal-Eingänge eines Monats (Cent, nur EUR). Gezählt werden eingegangene Zahlungen
+ * (Buchungscodes T00xx mit positivem Betrag, z. B. T0000 Zahlung, T0013 Spende) abzüglich zurückgezahlter
+ * (T11xx mit negativem Betrag). Mit Stichwort nur Zahlungen, deren Betreff oder Mitteilung es enthält.
+ * Ergebnis: ['ok' => true, 'cents', 'count', 'refreshed'] oder ['ok' => false, 'error'].
+ */
+function paypalMonthSum(string $month, bool $net, string $keyword): array
+{
+    $auth = base64_encode(PAYPAL_CLIENT_ID . ':' . PAYPAL_CLIENT_SECRET);
+    [$status, $token] = paypalRequest('POST', '/v1/oauth2/token', [
+        'Authorization: Basic ' . $auth,
+        'Content-Type: application/x-www-form-urlencoded',
+    ], 'grant_type=client_credentials');
+    if ($status === 0) {
+        return ['ok' => false, 'error' => 'PayPal ist gerade nicht erreichbar.'];
+    }
+    if ($status !== 200 || !is_string($token['access_token'] ?? null)) {
+        return ['ok' => false, 'error' => 'PayPal hat die Zugangsdaten abgelehnt (PAYPAL_CLIENT_ID / PAYPAL_CLIENT_SECRET prüfen).'];
+    }
+
+    $zone = new DateTimeZone('Europe/Berlin');
+    $start = new DateTimeImmutable($month . '-01 00:00:00', $zone);
+    $end = $start->modify('+1 month');
+    $now = new DateTimeImmutable('now', $zone);
+    if ($end > $now) {
+        $end = $now;
+    }
+    $cents = 0;
+    $count = 0;
+    $refreshed = null;
+    $needle = textLower($keyword);
+    for ($page = 1; $page <= PAYPAL_MAX_PAGES; $page++) {
+        [$status, $data] = paypalRequest('GET', '/v1/reporting/transactions?' . http_build_query([
+            'start_date' => $start->format('Y-m-d\TH:i:sO'),
+            'end_date' => $end->format('Y-m-d\TH:i:sO'),
+            'transaction_status' => 'S',
+            'fields' => 'transaction_info',
+            'page_size' => 500,
+            'page' => $page,
+        ]), ['Authorization: Bearer ' . $token['access_token']]);
+        if ($status === 403) {
+            return ['ok' => false, 'error' => 'PayPal verweigert die Abfrage: In der PayPal-App unter „Features“ muss „Transaction search“ eingeschaltet sein (danach bis zu 9 Stunden warten).'];
+        }
+        if ($status !== 200 || !is_array($data)) {
+            return ['ok' => false, 'error' => 'PayPal hat keine gültige Antwort geliefert (HTTP ' . $status . ').'];
+        }
+        $refreshed = is_string($data['last_refreshed_datetime'] ?? null) ? $data['last_refreshed_datetime'] : $refreshed;
+        foreach (is_array($data['transaction_details'] ?? null) ? $data['transaction_details'] : [] as $detail) {
+            $info = is_array($detail['transaction_info'] ?? null) ? $detail['transaction_info'] : [];
+            $code = (string) ($info['transaction_event_code'] ?? '');
+            $amount = $info['transaction_amount'] ?? [];
+            if (($amount['currency_code'] ?? '') !== 'EUR' || !is_numeric($amount['value'] ?? null)) {
+                continue;
+            }
+            $value = (int) round(((float) $amount['value']) * 100);
+            $incoming = str_starts_with($code, 'T00') && $value > 0;
+            $refund = str_starts_with($code, 'T11') && $value < 0;
+            if (!$incoming && !$refund) {
+                continue;
+            }
+            if ($needle !== '') {
+                $text = textLower(($info['transaction_subject'] ?? '') . ' ' . ($info['transaction_note'] ?? ''));
+                if ($refund || !str_contains($text, $needle)) {
+                    continue;
+                }
+            }
+            if ($net && is_numeric($info['fee_amount']['value'] ?? null)) {
+                $value += (int) round(((float) $info['fee_amount']['value']) * 100);
+            }
+            $cents += $value;
+            $count += $incoming ? 1 : 0;
+        }
+        if ($page >= (int) ($data['total_pages'] ?? 1)) {
+            break;
+        }
+    }
+    return ['ok' => true, 'cents' => max(0, $cents), 'count' => $count, 'refreshed' => $refreshed];
+}
+
+/**
+ * PayPal-Eingänge eines Monats aus dem Zwischenspeicher (höchstens 30 Minuten alt), sonst frisch geholt.
+ * Klappt das nicht, gilt der letzte bekannte Stand (stale) und es wird erst nach 5 Minuten erneut gefragt.
+ */
+function donationPaypalMonth(array $donations, string $month, bool $force = false): array
+{
+    if (!paypalConfigured()) {
+        return ['configured' => false];
+    }
+    $file = 'donations-paypal-' . $month . '-' . substr(md5(($donations['paypal_net'] ? 'net' : 'gross') . '|' . textLower($donations['paypal_keyword'])), 0, 8) . '.json';
+    $cached = achievementsCacheRead($file, null);
+    $age = time() - (int) ($cached['checked_at'] ?? 0);
+    $fresh = is_array($cached) && $age < (empty($cached['error']) ? PAYPAL_CACHE_TTL_SECONDS : PAYPAL_RETRY_SECONDS);
+    if (!$force && $fresh) {
+        return ['configured' => true] + $cached;
+    }
+    // Nur ein Abruf zur Zeit; läuft schon einer, gilt der bisherige Stand
+    $directory = achievementsCacheDirectory();
+    $lock = is_dir($directory) || @mkdir($directory, 0750, true) ? @fopen($directory . DIRECTORY_SEPARATOR . 'donations-paypal.lock', 'c') : false;
+    if ($lock !== false && !flock($lock, LOCK_EX | LOCK_NB)) {
+        fclose($lock);
+        return ['configured' => true] + ($cached ?? ['cents' => null, 'error' => 'PayPal wird gerade abgefragt.', 'checked_at' => time()]);
+    }
+    try {
+        $result = paypalMonthSum($month, $donations['paypal_net'], $donations['paypal_keyword']);
+        if ($result['ok']) {
+            $data = ['cents' => $result['cents'], 'count' => $result['count'], 'refreshed' => $result['refreshed'],
+                'checked_at' => time(), 'updated_at' => gmdate('c'), 'error' => null];
+        } else {
+            $data = [
+                'cents' => $cached['cents'] ?? null,
+                'count' => $cached['count'] ?? 0,
+                'refreshed' => $cached['refreshed'] ?? null,
+                'checked_at' => time(),
+                'updated_at' => $cached['updated_at'] ?? null,
+                'error' => $result['error'],
+            ];
+        }
+        achievementsCacheWrite($file, $data);
+        return ['configured' => true] + $data;
+    } finally {
+        if ($lock !== false) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+}
+
+/**
+ * Antwort für die Spendenanzeige (Server-Seite, Kasten „Spenden“, Adminbereich). Ist die Anzeige aus,
+ * erfahren Besucher nur das. Ohne „Beträge zeigen“ sehen Besucher nur den Prozentwert. Der Wero-Hinweis
+ * (oft Handynummer oder E-Mail) nur für Angemeldete. Admins bekommen unter „admin“ alle Einstellungen.
+ */
+function donationsResponse(array $store, bool $loggedIn, bool $isAdmin, bool $forcePaypal = false): array
+{
+    $donations = normalizeDonations($store['donations'] ?? []);
+    $month = donationCurrentMonth();
+    $out = ['ok' => true, 'enabled' => $donations['enabled'], 'logged_in' => $loggedIn, 'is_admin' => $isAdmin];
+    if (!$donations['enabled'] && !$isAdmin) {
+        return $out;
+    }
+    $costs = donationCostsFor($donations, $month);
+    $manual = $donations['months'][$month]['manual'] ?? 0;
+    $paypal = $donations['enabled'] || $isAdmin ? donationPaypalMonth($donations, $month, $forcePaypal) : ['configured' => false];
+    $paypalCents = (int) ($paypal['cents'] ?? 0);
+    $received = $manual + $paypalCents;
+    $showAmounts = $donations['show_amounts'] || $isAdmin;
+    $out += [
+        'month' => $month,
+        'month_label' => donationMonthLabel($month),
+        'percent' => $costs > 0 ? (int) floor($received * 100 / $costs) : null,
+        'has_goal' => $costs > 0,
+        'show_amounts' => $donations['show_amounts'],
+        'costs_cents' => $showAmounts ? $costs : null,
+        'received_cents' => $showAmounts ? $received : null,
+        'note' => $donations['months'][$month]['note'] ?? '',
+        'text' => $donations['text'],
+        'paypal_url' => $donations['paypal_url'],
+        'has_wero' => $donations['wero_text'] !== '',
+        'wero_text' => $loggedIn ? $donations['wero_text'] : null,
+        // Wann PayPal zuletzt abgefragt wurde; PayPal selbst hängt bis zu 3 Stunden hinterher
+        'paypal' => [
+            'configured' => $paypal['configured'],
+            'updated_at' => $paypal['updated_at'] ?? null,
+            'stale' => !empty($paypal['error']),
+        ],
+    ];
+    if ($isAdmin) {
+        $months = [];
+        foreach ($donations['months'] as $key => $entry) {
+            $months[] = ['month' => $key, 'label' => donationMonthLabel($key)] + $entry;
+        }
+        $out['admin'] = [
+            'settings' => array_diff_key($donations, ['months' => true]),
+            'months' => $months,
+            'manual_cents' => $manual,
+            'paypal_cents' => $paypal['configured'] ? ($paypal['cents'] ?? null) : null,
+            'paypal_count' => $paypal['count'] ?? 0,
+            'paypal_error' => $paypal['error'] ?? null,
+            'paypal_refreshed' => $paypal['refreshed'] ?? null,
+            'paypal_configured' => $paypal['configured'],
+        ];
+    }
+    return $out;
+}
+
+/** Eingaben aus dem Adminbereich prüfen; Ergebnis [Spenden-Einstellungen, Fehlermeldung oder null]. */
+function validateDonationsInput(array $payload): array
+{
+    $paypalUrl = validDonationPaypalUrl($payload['paypal_url'] ?? '');
+    if ($paypalUrl === null) {
+        return [null, 'Der PayPal-Link muss mit https://paypal.me/ oder https://www.paypal.com/ beginnen.'];
+    }
+    $months = [];
+    $rows = is_array($payload['months'] ?? null) ? $payload['months'] : [];
+    if (count($rows) > DONATION_MONTHS_MAX) {
+        return [null, 'Es lassen sich höchstens ' . DONATION_MONTHS_MAX . ' Monate speichern.'];
+    }
+    foreach ($rows as $row) {
+        $month = is_array($row) ? (string) ($row['month'] ?? '') : '';
+        if (!validDonationMonth($month)) {
+            return [null, 'Ein Monat ist ungültig.'];
+        }
+        $label = donationMonthLabel($month);
+        if (isset($months[$month])) {
+            return [null, $label . ' steht doppelt in der Liste.'];
+        }
+        $costs = parseEuroCents($row['costs'] ?? '');
+        $manual = parseEuroCents($row['manual'] ?? '');
+        if ($costs === false || $manual === false) {
+            return [null, $label . ': Beträge bitte als Zahl in Euro eingeben, z. B. 12,50.'];
+        }
+        $months[$month] = ['costs' => $costs, 'manual' => $manual ?? 0, 'note' => (string) ($row['note'] ?? '')];
+    }
+    return [normalizeDonations([
+        'enabled' => !empty($payload['enabled']),
+        'text' => (string) ($payload['text'] ?? ''),
+        'paypal_url' => $paypalUrl,
+        'wero_text' => (string) ($payload['wero_text'] ?? ''),
+        'show_amounts' => !empty($payload['show_amounts']),
+        'paypal_net' => !empty($payload['paypal_net']),
+        'paypal_keyword' => (string) ($payload['paypal_keyword'] ?? ''),
+        'months' => $months,
+        'updated_at' => gmdate('c'),
+    ]), null];
+}
+
 function botGameserversUrl(): ?string
 {
     return botApiUrl('gameservers');
@@ -3173,6 +3558,8 @@ function defaultStore(): array
         'hots_updated_at' => null,
         // Startseite „Home“: Text des Admins (HTML wie im Blog); leer = Vorlage defaultHomeHtml()
         'home' => ['html' => '', 'updated_at' => null],
+        // Spenden: Schalter, Texte und je Monat Kosten / von Hand eingetragene Eingänge (Beträge in Cent)
+        'donations' => normalizeDonations([]),
         'settings' => [
             'admin_player_names' => [],
             'theme' => 'default',
@@ -3267,6 +3654,7 @@ function normalizeStore(array $store): array
         'updated_at' => is_string($store['home']['updated_at'] ?? null) ? $store['home']['updated_at'] : null,
     ];
     $store['hots_heroes'] = normalizeHotsHeroes($store['hots_heroes'] ?? null);
+    $store['donations'] = normalizeDonations($store['donations'] ?? []);
     $store['next_hots_id'] = max(1, (int) ($store['next_hots_id'] ?? 1), 1 + hotsMaxId($store['hots_heroes']));
     $store['hots_updated_at'] = is_string($store['hots_updated_at'] ?? null) ? $store['hots_updated_at'] : null;
     $store['next_impression_id'] = max(1, (int) ($store['next_impression_id'] ?? 1), 1 + max([0, ...array_map(static fn(array $item): int => $item['id'], $store['impressions'])]));
@@ -4904,6 +5292,18 @@ if ($action === 'gameservers') {
         gameIconsInBackground($gameNames, $out);
     }
     respond($out);
+}
+
+if ($action === 'donations') {
+    // Spendenanzeige: öffentlich lesbar (Server-Seite, Kasten „Spenden“), Admins bekommen zusätzlich die Einstellungen
+    $donationStore = readStore();
+    $donationUserIndex = currentUserIndex($donationStore);
+    $donationUser = $donationUserIndex === null ? null : $donationStore['users'][$donationUserIndex];
+    $donationLoggedIn = $donationUser !== null && empty($donationUser['must_change_password']);
+    $donationIsAdmin = $donationLoggedIn && isAdminUser($donationStore, $donationUser);
+    $donationCsrf = csrfToken();
+    session_write_close();
+    respond(['csrf_token' => $donationCsrf] + donationsResponse($donationStore, $donationLoggedIn, $donationIsAdmin));
 }
 
 if ($action === 'gameservers_config') {
@@ -6589,6 +6989,21 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             }
             $store['gameservers'] = $remaining;
             return [['ok' => true], 200, true];
+
+        case 'admin_save_donations':
+            // Adminbereich: Spendenanzeige, Texte und je Monat Kosten / von Hand eingetragene Eingänge
+            requireAdmin($store);
+            [$donationInput, $donationError] = validateDonationsInput($payload);
+            if ($donationError !== null) {
+                return [['ok' => false, 'error' => $donationError], 422, false];
+            }
+            $store['donations'] = $donationInput;
+            return [donationsResponse($store, true, true), 200, true];
+
+        case 'admin_donations_refresh':
+            // PayPal sofort neu abfragen (sonst höchstens alle 30 Minuten)
+            requireAdmin($store);
+            return [donationsResponse($store, true, true, true), 200, false];
 
         case 'admin_set_stats_exclusions':
             requireAdmin($store);

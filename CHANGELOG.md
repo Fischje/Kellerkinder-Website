@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 2.43.0 — Spenden für die Serverkosten
+
+- **Spendenbalken auf der Server-Seite:** Über den Servern steht, wie viel der Serverkosten des Monats schon gespendet ist (z. B. „44 % der Kosten gedeckt · 20 € von 45 € gespendet · noch 25 €“), mit den Knöpfen „Mit PayPal spenden“ und „Mit Wero spenden“. Wohin man per Wero sendet, sehen nur Angemeldete
+- **Neuer Kasten „Spenden (Serverkosten)“** für die Seitenleiste: zeigt denselben Stand kompakt und führt zur Server-Seite. Wie die anderen Kästen im Adminbereich ein- und ausschaltbar, verschiebbar und je Seite wählbar (Standard: überall außer Server und Netzje)
+- **Adminbereich „Spenden“:** Anzeige ein/aus, Kosten je Monat (gelten weiter, bis sie sich ändern), von Hand eingegangene Beträge (Wero, Überweisung, bar) mit Notiz, PayPal-Link, Wero-Angabe, Text über dem Balken und „Beträge in Euro zeigen“ (aus = nur Prozent)
+- **PayPal zählt automatisch**, wenn `PAYPAL_CLIENT_ID` und `PAYPAL_CLIENT_SECRET` in der `config.php` stehen (PayPal-Geschäftskonto mit „Transaction search“, Anleitung im README): eingegangene Zahlungen des Monats, abzüglich Rückzahlungen; optional nur mit Stichwort und/oder nach Gebühren. Abfrage höchstens alle 30 Minuten, „PayPal jetzt abfragen“ im Adminbereich holt sofort neu. Wero hat keine Schnittstelle dafür, Wero-Spenden werden von Hand eingetragen
+
 ## 2.42.0 — Server-Seite: Statusabfrage per RCON (Factorio)
 
 - **Neue Abfrageart „RCON, z. B. Factorio“** im Bearbeiten-Fenster eines Servers. Wird sie gewählt, erscheint das Feld **RCON-Passwort**; als Abfrage-Port den RCON-Port eintragen (Factorio: 27015). Der Discord-Bot (ab 1.17.0) zeigt damit Spielerzahl und Namen und meldet Beitritte
