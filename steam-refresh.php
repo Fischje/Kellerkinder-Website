@@ -3,7 +3,11 @@ declare(strict_types=1);
 
 // Hintergrundarbeiten der Website, nur auf der Kommandozeile, z. B. stündlich per Cron:
 //
-//   0 * * * * php /srv/kellerkinder-website/steam-refresh.php --force
+//   0 * * * * php /srv/kellerkinder-website/steam-refresh.php --force >> /var/log/kellerkinder/steam-refresh.log 2>&1
+//
+// Die Ausgabe immer in eine Logdatei umleiten: sonst verschickt Cron sie jede Stunde als Mail an den
+// Benutzer (www-data), und die Mail geht über msmtp an eine ungültige Adresse. Logordner einmal anlegen:
+//   mkdir -p /var/log/kellerkinder && chown www-data:www-data /var/log/kellerkinder
 //
 // 1. Steam-Erfolge für das Widget „Steam-Erfolge“ holen (Zwischenspeicher in data/cache).
 // 2. Symbole der Spiele aus der Spiele-Seite und der Gameserver suchen und nach data/media laden.

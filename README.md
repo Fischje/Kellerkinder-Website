@@ -389,7 +389,15 @@ sofort, wenn sich ein Steam-Name ändert. Damit die Daten auch ohne Besucher akt
 empfiehlt sich ein stündlicher Cron-Job:
 
 ```cron
-0 * * * * php /srv/kellerkinder-website/steam-refresh.php --force
+0 * * * * php /srv/kellerkinder-website/steam-refresh.php --force >> /var/log/kellerkinder/steam-refresh.log 2>&1
+```
+
+Die Umleitung in die Logdatei ist wichtig: Ohne sie verschickt Cron die Ausgabe des Skripts
+jede Stunde als Mail an den Benutzer des Jobs (z. B. `www-data`), und diese Mail geht über den
+Mailversand des Servers an eine ungültige Adresse. Den Logordner einmal anlegen:
+
+```bash
+mkdir -p /var/log/kellerkinder && chown www-data:www-data /var/log/kellerkinder
 ```
 
 Das Skript holt außerdem die Symbole für die Seite „Spiele“.

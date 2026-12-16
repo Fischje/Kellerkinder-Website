@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 2.44.2 — Hinweis zum stündlichen Hintergrundjob
+
+- Anleitung für den stündlichen Cron-Job `steam-refresh.php` ergänzt: Die Ausgabe gehört in eine Logdatei, sonst verschickt der Server jede Stunde eine überflüssige Mail
+
 ## 2.44.1 — Unterstützer: „gilt bis“ für den Discord-Bot
 
 - `api.php?action=donation_supporters` liefert zusätzlich `supporters` mit `until` und `until_label`: bis wann die Rolle ohne Unterbrechung gilt (aneinander anschließende oder überlappende Einträge einer Person zählen zusammen). Der Discord-Bot (ab 1.19.0) nennt das in seiner Dankesnachricht
