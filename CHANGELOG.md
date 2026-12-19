@@ -1,5 +1,9 @@
 # Änderungsprotokoll
 
+## 2.46.1 — Discord-Auswahl zeigt alle Mitglieder
+
+- **Fehler behoben:** In der Auswahl „Discord-Konto“ (Mein Account, Benutzerverwaltung) und bei den Unterstützern standen nur Leute, die der Bot schon beim Spielen gesehen hatte. Wer auf dem Discord ist, aber noch nie mit „Spielt …“ online war, fehlte. Jetzt kommt die Liste aller Mitglieder vom Bot (ab 1.20.1, `/api/members`, 10 Minuten zwischengespeichert), ergänzt um alle aus der Spielzeit. Mit älterem Bot bleibt es wie bisher
+
 ## 2.46.0 — Discord-Konto verknüpfen, Essensbestellung mit dem Discord-Bot
 
 - **Neu in „Mein Account“: „Discord-Konto“.** Jeder wählt sich aus der Mitgliederliste des Discord-Bots aus oder trägt seine Discord-ID von Hand ein. Admins setzen und korrigieren es in der Benutzerverwaltung („Benutzer bearbeiten“); die Liste zeigt „ohne Discord“. Ein Discord-Konto gehört höchstens zu einem Account

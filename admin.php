@@ -787,12 +787,13 @@ require __DIR__ . '/includes/site-header.php';
         return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
     };
 
-    // Discord-Mitglieder kennt der Bot aus der Spielzeit (gleiche Liste wie „Spieler ausblenden“ auf der Spiele-Seite)
+    // Discord-Mitglieder: Liste des Bots (alle auf dem Server) plus alle aus der Spielzeit
     async function loadRoster() {
         try {
-            const response = await fetch('api.php?action=playtime_stats&days=0', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            // Alle Discord-Mitglieder (nicht nur, wer schon gespielt hat; Bot ab 1.20.1)
+            const response = await fetch('api.php?action=discord_members', { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
             const data = await response.json();
-            donation.roster = Array.isArray(data.roster) ? data.roster.map((member) => ({ id: String(member.id), name: member.name })) : [];
+            donation.roster = Array.isArray(data.members) ? data.members.map((member) => ({ id: String(member.id), name: member.name })) : [];
         } catch (error) {
             donation.roster = [];
         }

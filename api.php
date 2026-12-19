@@ -5527,16 +5527,25 @@ if ($action === 'discord_members') {
     requireUser($membersStore);
     session_write_close();
     $members = [];
-    $membersData = (defined('BOT_STATS_URL') && BOT_STATS_URL !== '') ? botStatsData(0, statsExcludedIds($membersStore)) : null;
-    foreach (is_array($membersData['roster'] ?? null) ? $membersData['roster'] : [] as $member) {
-        $memberId = (string) ($member['id'] ?? '');
-        $memberName = mb_substr(trim((string) ($member['name'] ?? '')), 0, 60, 'UTF-8');
-        if (preg_match('/^\d{17,20}$/', $memberId) && $memberName !== '') {
-            $members[] = ['id' => $memberId, 'name' => $memberName];
+    $addMembers = static function ($list) use (&$members): void {
+        foreach (is_array($list) ? $list : [] as $member) {
+            $memberId = (string) ($member['id'] ?? '');
+            $memberName = mb_substr(trim((string) ($member['name'] ?? '')), 0, 60, 'UTF-8');
+            if (preg_match('/^\d{17,20}$/', $memberId) && $memberName !== '' && !isset($members[$memberId])) {
+                $members[$memberId] = ['id' => $memberId, 'name' => $memberName];
+            }
         }
-    }
+    };
+    // Alle Mitglieder des Discord-Servers (Bot ab 1.20.1, 10 Minuten zwischengespeichert) …
+    $membersUrl = botApiUrl('members');
+    $membersData = $membersUrl === null ? null : botCachedJson($membersUrl, 'discord-members.json', 600);
+    $addMembers($membersData['members'] ?? null);
+    // … plus alle aus der Spielzeit (ältere Bots kennen nur diese)
+    $rosterData = (defined('BOT_STATS_URL') && BOT_STATS_URL !== '') ? botStatsData(0, statsExcludedIds($membersStore)) : null;
+    $addMembers($rosterData['roster'] ?? null);
+    $members = array_values($members);
     usort($members, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
-    respond(['ok' => true, 'members' => $members]);
+    respond(['ok' => true, 'members' => $members, 'source' => (string) ($membersData['source'] ?? 'roster')]);
 }
 
 if ($action === 'netzje_food_bot') {
