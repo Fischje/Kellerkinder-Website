@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 2.45.0 — Netzje: Essen bestellen
+
+- **Neuer Bereich „Essen bestellen“ auf der Netzje-Seite.** Ein Admin startet eine Bestellrunde: wo bestellt wird (z. B. „Pizzeria Da Mario“), optional ein Link zur Speisekarte, ein Bestellschluss und ein Hinweis. Pro Party sind mehrere Runden möglich (z. B. abends Pizza, morgens Brötchen), höchstens 20
+- Bestätigte Teilnehmer tragen pro Runde ein, was sie wollen (freier Text, z. B. „Nr. 23 Salami, groß“), und optional den Preis. Ändern und Löschen geht, solange die Runde offen ist. Der Bestellschluss ist nur ein Hinweis, gesperrt wird erst mit „Bestellt – Runde schließen“ (lässt sich wieder öffnen)
+- Admins tragen auch für andere ein, auch für Gäste ohne Account. Sie können jede Bestellung ändern oder löschen, auch nach dem Schließen, und haken ab, wer bezahlt hat. Ändert sich der Preis einer bezahlten Bestellung, ist sie wieder „offen“
+- Unter jeder Runde stehen Anzahl, Summe, bezahlt und offen. „Liste kopieren“ legt die Bestellung als Text für das Telefonat oder den Chat in die Zwischenablage. Bestellte und komplett bezahlte Runden werden zugeklappt
+- Sichtbar nur für bestätigte Teilnehmer und Admins (`food` in `api.php?action=netzje`, sonst `null`). Neue Aktionen: `admin_netzje_food_round_save`, `admin_netzje_food_round_status`, `admin_netzje_food_round_delete`, `netzje_food_order_save`, `netzje_food_order_delete`, `admin_netzje_food_paid`
+- „Neue Party“ leert auch die Bestellrunden. Bestellungen gelöschter Konten bleiben für die Abrechnung unter dem letzten Namen stehen
+
 ## 2.44.2 — Hinweis zum stündlichen Hintergrundjob
 
 - Anleitung für den stündlichen Cron-Job `steam-refresh.php` ergänzt: Die Ausgabe gehört in eine Logdatei, sonst verschickt der Server jede Stunde eine überflüssige Mail

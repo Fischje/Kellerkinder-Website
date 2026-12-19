@@ -63,6 +63,17 @@ require __DIR__ . '/includes/site-header.php';
         <div id="partyBody"><p class="widget-loading">Wird geladen …</p></div>
     </section>
 
+    <section class="netzje-panel" id="foodPanel" hidden>
+        <div class="netzje-head">
+            <h2 class="section-title"><span class="accent">Essen</span> bestellen</h2>
+            <div class="netzje-actions">
+                <button class="primary-button" id="addFoodRoundButton" type="button" hidden>＋ Bestellrunde starten</button>
+            </div>
+        </div>
+        <p class="netzje-note" id="foodNote"></p>
+        <div class="food-rounds" id="foodRounds"></div>
+    </section>
+
     <section class="netzje-panel" id="seatingPanel" hidden>
         <div class="netzje-head">
             <h2 class="section-title"><span class="accent">Der</span> Sitzplan</h2>
@@ -260,6 +271,64 @@ require __DIR__ . '/includes/site-header.php';
     </div>
 </dialog>
 
+<dialog id="foodRoundDialog" class="wide">
+    <div class="modal-content form-stack">
+        <h2 class="modal-title" id="foodRoundDialogTitle">Bestellrunde starten</h2>
+        <div class="netzje-form-grid">
+            <div>
+                <label for="frShop">Wo wird bestellt?</label>
+                <input type="text" id="frShop" maxlength="80" placeholder="z. B. Pizzeria Da Mario">
+            </div>
+            <div>
+                <label for="frDeadline">Bestellschluss (optional)</label>
+                <input type="datetime-local" id="frDeadline">
+            </div>
+        </div>
+        <div>
+            <label for="frLink">Link zur Speisekarte (optional)</label>
+            <input type="url" id="frLink" maxlength="300" placeholder="https://…">
+        </div>
+        <div>
+            <label for="frNote">Hinweis (optional)</label>
+            <input type="text" id="frNote" maxlength="200" placeholder="z. B. Nummer von der Karte mit angeben, Fischje streckt vor">
+        </div>
+        <p class="netzje-muted">Der Bestellschluss ist nur ein Hinweis. Eintragen geht, bis du die Runde mit „Bestellt – Runde schließen“ sperrst.</p>
+        <p class="form-error" id="foodRoundError" role="alert" hidden></p>
+        <div class="modal-actions">
+            <button class="secondary-button" type="button" data-close-dialog="foodRoundDialog">Abbrechen</button>
+            <button class="primary-button" id="saveFoodRoundButton" type="button">Starten</button>
+        </div>
+    </div>
+</dialog>
+
+<dialog id="foodOrderDialog">
+    <div class="modal-content form-stack">
+        <h2 class="modal-title" id="foodOrderDialogTitle">Meine Bestellung</h2>
+        <p class="netzje-dialog-meta" id="foodOrderMeta"></p>
+        <div id="foOrderForRow" hidden>
+            <label for="foOrderFor">Für wen?</label>
+            <select id="foOrderFor"></select>
+        </div>
+        <div id="foGuestRow" hidden>
+            <label for="foGuest">Name des Gastes</label>
+            <input type="text" id="foGuest" maxlength="40" placeholder="z. B. Kumpel von Nenok">
+        </div>
+        <div>
+            <label for="foText">Was möchtest du?</label>
+            <textarea id="foText" maxlength="300" rows="3" placeholder="z. B. Nr. 23 Pizza Salami, groß, extra Käse + Cola 0,33"></textarea>
+        </div>
+        <div>
+            <label for="foPrice">Preis in € (optional)</label>
+            <input type="text" id="foPrice" inputmode="decimal" maxlength="10" placeholder="z. B. 11,50">
+        </div>
+        <p class="form-error" id="foodOrderError" role="alert" hidden></p>
+        <div class="modal-actions">
+            <button class="secondary-button" type="button" data-close-dialog="foodOrderDialog">Abbrechen</button>
+            <button class="primary-button" id="saveFoodOrderButton" type="button">Speichern</button>
+        </div>
+    </div>
+</dialog>
+
 <dialog id="detailDialog">
     <div class="modal-content form-stack">
         <h2 class="modal-title" id="detailTitle"></h2>
@@ -280,6 +349,7 @@ require __DIR__ . '/includes/site-header.php';
     const STREAM_LEAD_MS = 2 * 3600000; // Stream ab 2 Stunden vor Beginn einbetten
     const REFRESH_MS = 60000;
     const state = { csrf: '', data: null, editingSlotId: 0, slotMode: 'admin', openSlotId: 0 };
+    const foodState = { roundId: 0, orderId: 0, adminMode: false, editingRoundId: 0, expanded: new Set() };
 
     let toastTimer = null;
     function showToast(message) {
@@ -551,6 +621,252 @@ require __DIR__ . '/includes/site-header.php';
         hint.append(link);
         return hint;
     }
+
+    // ===== Essen bestellen =====
+    const fmtEuro = cents => (cents / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+    const priceInput = cents => (cents === null || cents === undefined) ? '' : (cents / 100).toFixed(2).replace('.', ',');
+
+    function renderFood() {
+        const { food, party, is_admin: isAdmin } = state.data;
+        const panel = byId('foodPanel');
+        if (!food || !(party.start && party.end) && food.rounds.length === 0) { panel.hidden = true; return; }
+        panel.hidden = false;
+        byId('addFoodRoundButton').hidden = !isAdmin || !party.start;
+        const note = byId('foodNote');
+        note.textContent = food.rounds.length > 0
+            ? (isAdmin ? 'Nur bestätigte Teilnehmer und Admins sehen diesen Bereich.' : 'Trag ein, was du willst, solange die Runde offen ist. Nur Teilnehmer sehen die Liste.')
+            : (isAdmin ? 'Noch keine Bestellrunde. Mit „Bestellrunde starten“ legst du fest, wo bestellt wird – dann tragen alle Teilnehmer ihre Wünsche ein.'
+                : 'Sobald ein Admin eine Bestellrunde startet (z. B. Pizza), trägst du hier ein, was du bestellen willst.');
+        const nodes = [];
+        const done = [];
+        for (const round of food.rounds) {
+            const card = renderFoodRound(round, food, isAdmin);
+            if (round.status === 'closed' && round.all_paid) done.push([round, card]);
+            else nodes.push(card);
+        }
+        for (const [round, card] of done) {
+            // Bestellte und komplett bezahlte Runden zusammengeklappt
+            const details = el('details', 'food-done');
+            details.open = foodState.expanded.has(round.id);
+            details.addEventListener('toggle', () => { if (details.open) foodState.expanded.add(round.id); else foodState.expanded.delete(round.id); });
+            details.append(el('summary', '', `✓ ${round.shop} – erledigt (${round.orders.length} ${round.orders.length === 1 ? 'Bestellung' : 'Bestellungen'}, ${fmtEuro(round.total)})`), card);
+            nodes.push(details);
+        }
+        byId('foodRounds').replaceChildren(...nodes);
+    }
+
+    function renderFoodRound(round, food, isAdmin) {
+        const open = round.status === 'open';
+        const card = el('article', `netzje-box food-round${open ? ' open' : ''}`);
+        const head = el('div', 'food-round-head');
+        const title = el('h3', '', round.shop);
+        head.append(title);
+        let statusText = open ? '● Offen' : 'Bestellt – Liste gesperrt';
+        const deadline = parseTime(round.deadline);
+        if (open && deadline) {
+            const minutes = Math.round((deadline - new Date()) / 60000);
+            statusText += minutes > 0
+                ? ` · Bestellschluss ${fmtTime(deadline)} Uhr (${minutes >= 60 ? `noch ${Math.floor(minutes / 60)} Std. ${minutes % 60} Min.` : `noch ${minutes} Min.`})`
+                : ` · Bestellschluss ${fmtTime(deadline)} Uhr war schon`;
+        }
+        head.append(el('span', `food-status${open ? ' open' : ''}${open && deadline && deadline < new Date() ? ' late' : ''}`, statusText));
+        card.append(head);
+        if (round.link || round.note) {
+            const meta = el('p', 'food-meta');
+            if (round.link) {
+                const link = el('a', '', 'Speisekarte ↗');
+                link.href = round.link;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                meta.append(link);
+            }
+            if (round.note) meta.append(round.link ? ' · ' : '', round.note);
+            card.append(meta);
+        }
+
+        // Eigene Bestellung
+        const mine = round.orders.find(order => order.mine);
+        if (food.can_order) {
+            const own = el('div', 'food-mine');
+            if (mine) {
+                own.append(el('strong', '', 'Deine Bestellung: '), mine.text);
+                if (mine.price !== null) own.append(el('span', 'food-price', ` – ${fmtEuro(mine.price)}`));
+                if (mine.price !== null) own.append(el('span', `food-paid-badge${mine.paid ? ' paid' : ''}`, mine.paid ? 'bezahlt' : 'noch nicht bezahlt'));
+                if (open) {
+                    const actions = el('div', 'netzje-actions');
+                    actions.append(button('Ändern', 'secondary-button', () => openFoodOrder(round, mine, false)));
+                    actions.append(button('Löschen', 'secondary-button', () => deleteFoodOrder(round, mine)));
+                    own.append(actions);
+                }
+            } else if (open) {
+                own.append(button('Meine Bestellung eintragen', 'primary-button', () => openFoodOrder(round, null, false)));
+            } else {
+                own.append(el('span', 'netzje-muted', 'Du hast in dieser Runde nichts bestellt.'));
+            }
+            card.append(own);
+        }
+
+        // Alle Bestellungen
+        if (round.orders.length === 0) {
+            card.append(el('p', 'netzje-muted', 'Noch keine Bestellungen.'));
+        } else {
+            const list = el('ul', 'food-orders');
+            for (const order of round.orders) {
+                const li = el('li', `food-order${order.mine ? ' mine' : ''}${order.paid ? ' paid' : ''}`);
+                const who = el('span', 'food-who', order.name);
+                if (order.guest) who.append(el('small', '', ' (Gast)'));
+                li.append(who, el('span', 'food-text', order.text), el('span', 'food-price', order.price === null ? '–' : fmtEuro(order.price)));
+                const paidCell = el('span', 'food-paid');
+                if (isAdmin) {
+                    const label = el('label', 'food-paid-toggle');
+                    const box = document.createElement('input');
+                    box.type = 'checkbox';
+                    box.checked = order.paid;
+                    box.addEventListener('change', () => {
+                        box.disabled = true;
+                        runAction('admin_netzje_food_paid', { round_id: round.id, order_id: order.id, paid: box.checked }, null,
+                            box.checked ? `${order.name} hat bezahlt.` : `${order.name}: wieder offen.`);
+                    });
+                    label.append(box, ' bezahlt');
+                    paidCell.append(label);
+                    const actions = el('span', 'food-row-actions');
+                    actions.append(button('Ändern', 'link-button', () => openFoodOrder(round, order, true)));
+                    actions.append(button('Löschen', 'link-button', () => deleteFoodOrder(round, order)));
+                    paidCell.append(actions);
+                } else if (order.price !== null) {
+                    paidCell.append(el('span', `food-paid-badge${order.paid ? ' paid' : ''}`, order.paid ? 'bezahlt' : 'offen'));
+                }
+                li.append(paidCell);
+                list.append(li);
+            }
+            card.append(list);
+        }
+
+        // Summen
+        const sums = [`${round.orders.length} ${round.orders.length === 1 ? 'Bestellung' : 'Bestellungen'}`, `Summe ${fmtEuro(round.total)}`];
+        if (round.total > 0) sums.push(`bezahlt ${fmtEuro(round.paid_total)}`, `offen ${fmtEuro(round.total - round.paid_total)}`);
+        if (round.without_price > 0) sums.push(`${round.without_price} ohne Preis`);
+        card.append(el('p', 'food-sum', sums.join(' · ')));
+
+        const actions = el('div', 'netzje-actions food-actions');
+        if (round.orders.length > 0) actions.append(button('Liste kopieren', 'secondary-button', () => copyFoodList(round)));
+        if (isAdmin) {
+            actions.append(button('Für jemanden eintragen', 'secondary-button', () => openFoodOrder(round, null, true)));
+            actions.append(button('Runde bearbeiten', 'secondary-button', () => openFoodRound(round)));
+            actions.append(button('Löschen', 'danger-button', () => deleteFoodRound(round)));
+            actions.append(open
+                ? button('Bestellt – Runde schließen', 'primary-button', () => runAction('admin_netzje_food_round_status', { id: round.id, status: 'closed' }, null, 'Runde geschlossen – jetzt kann niemand mehr etwas ändern.'))
+                : button('Wieder öffnen', 'secondary-button', () => runAction('admin_netzje_food_round_status', { id: round.id, status: 'open' }, null, 'Runde wieder offen.')));
+        }
+        if (actions.childElementCount > 0) card.append(actions);
+        return card;
+    }
+
+    // Text zum Vorlesen am Telefon bzw. für den Chat
+    async function copyFoodList(round) {
+        const lines = [`${round.shop} – ${round.orders.length} ${round.orders.length === 1 ? 'Bestellung' : 'Bestellungen'}`];
+        for (const order of round.orders) {
+            lines.push(`• ${order.name}: ${order.text.replace(/\s*\n\s*/g, ', ')}${order.price === null ? '' : ` – ${fmtEuro(order.price)}`}`);
+        }
+        lines.push(`Summe: ${fmtEuro(round.total)}${round.without_price > 0 ? ` (+ ${round.without_price} ohne Preis)` : ''}`);
+        const text = lines.join('\n');
+        try {
+            await navigator.clipboard.writeText(text);
+            showToast('Bestellliste kopiert.');
+        } catch {
+            window.prompt('Zum Kopieren markieren:', text);
+        }
+    }
+
+    function openFoodRound(round) {
+        foodState.editingRoundId = round ? round.id : 0;
+        byId('foodRoundDialogTitle').textContent = round ? 'Bestellrunde bearbeiten' : 'Bestellrunde starten';
+        byId('saveFoodRoundButton').textContent = round ? 'Speichern' : 'Starten';
+        byId('frShop').value = round ? round.shop : '';
+        byId('frLink').value = round ? round.link : '';
+        byId('frNote').value = round ? round.note : '';
+        byId('frDeadline').value = round ? round.deadline : '';
+        byId('foodRoundError').hidden = true;
+        byId('foodRoundDialog').showModal();
+    }
+
+    function openFoodOrder(round, order, adminMode) {
+        const { party } = state.data;
+        foodState.roundId = round.id;
+        foodState.orderId = order ? order.id : 0;
+        foodState.adminMode = adminMode;
+        const forOther = adminMode && !order;
+        byId('foodOrderDialogTitle').textContent = adminMode ? (order ? `Bestellung von ${order.name}` : 'Für jemanden eintragen') : 'Meine Bestellung';
+        byId('foodOrderMeta').textContent = round.shop + (round.status === 'open' ? '' : ' · Runde ist schon bestellt');
+        byId('foOrderForRow').hidden = !forOther;
+        const select = byId('foOrderFor');
+        select.replaceChildren();
+        if (forOther) {
+            const ordered = new Set(round.orders.filter(item => !item.guest).map(item => item.user_id));
+            for (const person of party.attendees) {
+                const option = el('option', '', ordered.has(person.id) ? `${person.name} (hat schon – wird ersetzt)` : person.name);
+                option.value = String(person.id);
+                select.append(option);
+            }
+            const guest = el('option', '', 'Gast ohne Account …');
+            guest.value = '0';
+            select.append(guest);
+            select.value = party.attendees.find(person => !ordered.has(person.id)) ? String(party.attendees.find(person => !ordered.has(person.id)).id) : '0';
+        }
+        byId('foGuest').value = order && order.guest ? order.name : '';
+        byId('foGuestRow').hidden = !(forOther ? select.value === '0' : (adminMode && order && order.guest));
+        byId('foText').value = order ? order.text : '';
+        byId('foPrice').value = order ? priceInput(order.price) : '';
+        byId('foodOrderError').hidden = true;
+        byId('foodOrderDialog').showModal();
+        byId('foText').focus();
+    }
+
+    byId('foOrderFor').addEventListener('change', () => { byId('foGuestRow').hidden = byId('foOrderFor').value !== '0'; });
+
+    byId('saveFoodOrderButton').addEventListener('click', async () => {
+        const save = byId('saveFoodOrderButton');
+        byId('foodOrderError').hidden = true;
+        const payload = { round_id: foodState.roundId, text: byId('foText').value, price: byId('foPrice').value };
+        if (foodState.adminMode && foodState.orderId) {
+            payload.order_id = foodState.orderId;
+            if (!byId('foGuestRow').hidden) payload.name = byId('foGuest').value;
+        } else if (foodState.adminMode) {
+            payload.user_id = Number(byId('foOrderFor').value);
+            if (payload.user_id === 0) payload.name = byId('foGuest').value;
+        }
+        save.disabled = true;
+        const ok = await runAction('netzje_food_order_save', payload, byId('foodOrderError'), 'Bestellung gespeichert.');
+        save.disabled = false;
+        if (ok) byId('foodOrderDialog').close();
+    });
+
+    async function deleteFoodOrder(round, order) {
+        if (!confirm(order.mine ? 'Deine Bestellung löschen?' : `Bestellung von ${order.name} löschen?`)) return;
+        await runAction('netzje_food_order_delete', { round_id: round.id, order_id: order.id }, null, 'Bestellung gelöscht.');
+    }
+
+    async function deleteFoodRound(round) {
+        if (!confirm(`Bestellrunde „${round.shop}“ mit ${round.orders.length} ${round.orders.length === 1 ? 'Bestellung' : 'Bestellungen'} löschen?`)) return;
+        await runAction('admin_netzje_food_round_delete', { id: round.id }, null, 'Bestellrunde gelöscht.');
+    }
+
+    byId('addFoodRoundButton').addEventListener('click', () => openFoodRound(null));
+
+    byId('saveFoodRoundButton').addEventListener('click', async () => {
+        const save = byId('saveFoodRoundButton');
+        byId('foodRoundError').hidden = true;
+        save.disabled = true;
+        const ok = await runAction('admin_netzje_food_round_save', {
+            id: foodState.editingRoundId,
+            shop: byId('frShop').value,
+            link: byId('frLink').value,
+            deadline: byId('frDeadline').value,
+            note: byId('frNote').value,
+        }, byId('foodRoundError'), foodState.editingRoundId ? 'Bestellrunde gespeichert.' : 'Bestellrunde gestartet – jetzt können alle eintragen.');
+        save.disabled = false;
+        if (ok) byId('foodRoundDialog').close();
+    });
 
     // ===== Stream =====
     let streamKey = '';
@@ -894,7 +1210,7 @@ require __DIR__ . '/includes/site-header.php';
     });
 
     byId('newPartyButton').addEventListener('click', async () => {
-        if (!confirm('Neue Party anlegen? Termin, Stundenplan, Anmeldungen, Platz-Anfragen, Teilnehmer und Hintergrundbild werden gelöscht. Titel, Texte, Plätze und Stream bleiben als Vorlage stehen.')) return;
+        if (!confirm('Neue Party anlegen? Termin, Stundenplan, Anmeldungen, Platz-Anfragen, Teilnehmer, Essensbestellungen und Hintergrundbild werden gelöscht. Titel, Texte, Plätze und Stream bleiben als Vorlage stehen.')) return;
         await runAction('admin_netzje_new', {}, null, 'Bereit für die nächste Party – jetzt den Termin eintragen.');
     });
 
@@ -1137,6 +1453,7 @@ require __DIR__ . '/includes/site-header.php';
     function renderAll() {
         renderBackground();
         renderParty();
+        renderFood();
         renderSeating();
         renderStream();
         renderTimetable();

@@ -186,6 +186,45 @@
             .seat-name { font-size: .7rem; }
         }
 
+        /* Essen bestellen */
+        .food-rounds { display: grid; gap: 14px; }
+        .food-round.open { border-left: 4px solid var(--accent, #76e36c); }
+        .food-round-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }
+        .food-round-head h3 { margin: 0; font-size: 1.15rem; }
+        .food-status { font-size: .85rem; font-weight: 700; opacity: .75; }
+        .food-status.open { color: var(--green, #2f9e44); opacity: 1; }
+        .food-status.late { color: #c77d00; }
+        .food-meta { margin: 0 0 10px; font-size: .9rem; overflow-wrap: anywhere; }
+        .food-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 12px; padding: 10px 12px; border-left: 3px solid var(--accent, #76e36c); background: rgba(var(--accent-rgb, 118, 227, 108), .12); overflow-wrap: anywhere; }
+        .food-mine .netzje-actions { margin-left: auto; }
+        .food-mine .netzje-actions button { min-height: 36px; padding: 6px 12px; }
+        .food-orders { display: grid; gap: 0; margin: 0 0 8px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+        .food-order { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto minmax(110px, auto); align-items: center; gap: 4px 12px; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+        .food-order.mine { background: rgba(var(--accent-rgb, 118, 227, 108), .08); }
+        .food-who { font-weight: 800; overflow-wrap: anywhere; }
+        .food-who small { font-weight: 500; opacity: .7; }
+        .food-text { white-space: pre-line; overflow-wrap: anywhere; }
+        .food-price { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .food-paid { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
+        .food-paid-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: .85rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .food-paid-toggle input { width: 18px; height: 18px; margin: 0; }
+        .food-paid-badge { padding: 2px 8px; border: 1px solid #e3a42c; background: rgba(227, 164, 44, .14); font-size: .75rem; font-weight: 700; white-space: nowrap; }
+        .food-paid-badge.paid { border-color: var(--accent, #76e36c); background: rgba(var(--accent-rgb, 118, 227, 108), .18); }
+        .food-row-actions { display: inline-flex; gap: 8px; }
+        .link-button { min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: .8rem; text-decoration: underline; cursor: pointer; opacity: .75; }
+        .link-button:hover, .link-button:focus-visible { opacity: 1; }
+        .food-sum { margin: 4px 0 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .food-actions button { min-height: 38px; padding: 7px 14px; }
+        .food-done > summary { padding: 10px 12px; border: 1px solid var(--line); background: var(--panel-strong, #f7f8fa); font-weight: 700; cursor: pointer; }
+        .food-done[open] > summary { margin-bottom: 8px; }
+        @media (max-width: 640px) {
+            .food-order { grid-template-columns: 1fr auto; }
+            .food-who { grid-column: 1; }
+            .food-price { grid-column: 2; grid-row: 1; text-align: right; }
+            .food-text { grid-column: 1 / -1; }
+            .food-paid { grid-column: 1 / -1; justify-content: flex-start; }
+        }
+
         .netzje-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
         .netzje-dialog-meta { margin: 0; opacity: .8; }
         .form-error { margin: 0; color: var(--red); font-weight: 600; }

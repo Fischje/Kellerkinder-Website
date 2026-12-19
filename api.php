@@ -84,6 +84,11 @@ const NETZJE_HISTORY_MAX = 200;
 // Sitzplan: Raster (Spalten × Reihen) mit markierten Sitzplätzen
 const NETZJE_SEATING_COLS_MAX = 20;
 const NETZJE_SEATING_ROWS_MAX = 14;
+// Essen bestellen: Bestellrunden je Party (Laden, Bestellschluss), je Runde eine Bestellung pro Person
+const NETZJE_FOOD_ROUNDS_MAX = 20;
+const NETZJE_FOOD_ORDERS_MAX = 60;
+const NETZJE_FOOD_TEXT_MAX = 300;
+const NETZJE_FOOD_PRICE_MAX_CENTS = 50000;
 // Jahresrückblick: erstes Jahr mit Daten, Cache (laufendes Jahr kurz, vergangene Jahre lang)
 const STATS_FIRST_YEAR = 2026;
 const YEAR_REVIEW_TTL_CURRENT = 600;
@@ -2061,7 +2066,8 @@ function normalizeNetzjeUserIds($value): array
 
 /**
  * Party: title, description, location (nur für Angemeldete), info (Mitbringliste), start, end,
- * stream_type (none|twitch|youtube), stream, background (Datei in data/media), slots, next_slot_id.
+ * stream_type (none|twitch|youtube), stream, background (Datei in data/media), slots, next_slot_id,
+ * food_rounds / next_food_id (Essen bestellen, siehe normalizeNetzjeFood).
  * Plätze: seats (Anzahl Plätze, bei der Erstellung festgelegt; 0 = noch nicht festgelegt),
  * requests (User-IDs mit offener Platz-Anfrage, in Reihenfolge der Anfrage),
  * attendees (vom Admin bestätigte User-IDs), declined (abgelehnte User-IDs). Die drei Listen schließen sich aus.
@@ -2091,6 +2097,8 @@ function normalizeNetzje($value): array
         'background' => preg_match('/^netzje-[a-f0-9]{16}\.(?:jpg|png|webp)$/', (string) ($value['background'] ?? '')) ? (string) $value['background'] : '',
         'slots' => [],
         'next_slot_id' => max(1, (int) ($value['next_slot_id'] ?? 1)),
+        'food_rounds' => [],
+        'next_food_id' => max(1, (int) ($value['next_food_id'] ?? 1)),
     ];
     $seen = [];
     foreach (is_array($value['slots'] ?? null) ? $value['slots'] : [] as $slot) {
@@ -2124,7 +2132,116 @@ function normalizeNetzje($value): array
     $party['declined'] = array_values(array_diff(normalizeNetzjeUserIds($value['declined'] ?? []), $party['attendees'], $party['requests']));
     usort($party['slots'], static fn(array $a, array $b): int => [$a['start'], $a['id']] <=> [$b['start'], $b['id']]);
     $party['slots'] = array_slice($party['slots'], 0, NETZJE_SLOTS_MAX);
+    [$party['food_rounds'], $party['next_food_id']] = normalizeNetzjeFood($value['food_rounds'] ?? [], $party['next_food_id']);
     return $party;
+}
+
+/**
+ * Essen bestellen: Liste der Bestellrunden, älteste zuerst. Runde: id, shop (Laden), link (https, z. B. Speisekarte),
+ * note, deadline (Bestellschluss, nur Anzeige), status (open = Eintragen möglich, closed = bestellt/gesperrt),
+ * created_at, orders. Bestellung: id, user_id (0 = Gast, vom Admin eingetragen), name (Gastname bzw. letzter
+ * bekannter Name des Kontos), text, price (Cent oder null = ohne Preis), paid, updated_at.
+ * Je Runde höchstens eine Bestellung pro Konto. IDs für Runden und Bestellungen kommen aus next_food_id.
+ * Gibt [Runden, next_food_id] zurück.
+ */
+function normalizeNetzjeFood($value, int $nextId): array
+{
+    $rounds = [];
+    $seen = [];
+    foreach (is_array($value) ? $value : [] as $round) {
+        if (!is_array($round)) {
+            continue;
+        }
+        $id = (int) ($round['id'] ?? 0);
+        $shop = mb_substr(trim((string) ($round['shop'] ?? '')), 0, 80, 'UTF-8');
+        if ($id <= 0 || isset($seen[$id]) || $shop === '') {
+            continue;
+        }
+        $seen[$id] = true;
+        $nextId = max($nextId, $id + 1);
+        $orders = [];
+        $users = [];
+        foreach (is_array($round['orders'] ?? null) ? $round['orders'] : [] as $order) {
+            if (!is_array($order)) {
+                continue;
+            }
+            $orderId = (int) ($order['id'] ?? 0);
+            $userId = max(0, (int) ($order['user_id'] ?? 0));
+            $name = mb_substr(trim((string) ($order['name'] ?? '')), 0, 40, 'UTF-8');
+            $text = netzjeText($order['text'] ?? '', NETZJE_FOOD_TEXT_MAX);
+            $price = $order['price'] ?? null;
+            $price = $price === null ? null : max(0, min(NETZJE_FOOD_PRICE_MAX_CENTS, (int) $price));
+            if ($orderId <= 0 || isset($seen[$orderId]) || $text === '' || ($userId === 0 && $name === '') || ($userId > 0 && isset($users[$userId]))) {
+                continue;
+            }
+            $seen[$orderId] = true;
+            if ($userId > 0) {
+                $users[$userId] = true;
+            }
+            $nextId = max($nextId, $orderId + 1);
+            $orders[] = [
+                'id' => $orderId,
+                'user_id' => $userId,
+                'name' => $name,
+                'text' => $text,
+                'price' => $price,
+                'paid' => !empty($order['paid']),
+                'updated_at' => validNetzjeTime($order['updated_at'] ?? '') ?? '',
+            ];
+        }
+        $rounds[] = [
+            'id' => $id,
+            'shop' => $shop,
+            'link' => validNetzjeFoodLink($round['link'] ?? '') ?? '',
+            'note' => mb_substr(trim((string) ($round['note'] ?? '')), 0, 200, 'UTF-8'),
+            'deadline' => validNetzjeTime($round['deadline'] ?? '') ?? '',
+            'status' => ($round['status'] ?? 'open') === 'closed' ? 'closed' : 'open',
+            'created_at' => validNetzjeTime($round['created_at'] ?? '') ?? '',
+            'orders' => array_slice($orders, 0, NETZJE_FOOD_ORDERS_MAX),
+        ];
+    }
+    usort($rounds, static fn(array $a, array $b): int => $a['id'] <=> $b['id']);
+    return [array_slice($rounds, -NETZJE_FOOD_ROUNDS_MAX), $nextId];
+}
+
+/** Link zur Speisekarte: nur https, höchstens 300 Zeichen; '' → '' (kein Link), ungültig → null. */
+function validNetzjeFoodLink($value): ?string
+{
+    $url = trim((string) $value);
+    if ($url === '') {
+        return '';
+    }
+    $parts = parse_url($url);
+    if (strlen($url) > 300 || filter_var($url, FILTER_VALIDATE_URL) === false || !is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') === '') {
+        return null;
+    }
+    return $url;
+}
+
+function netzjeFoodRoundIndex(array $party, int $id): ?int
+{
+    foreach ($party['food_rounds'] as $index => $round) {
+        if ($round['id'] === $id) {
+            return $index;
+        }
+    }
+    return null;
+}
+
+function netzjeFoodOrderIndex(array $round, int $id): ?int
+{
+    foreach ($round['orders'] as $index => $order) {
+        if ($order['id'] === $id) {
+            return $index;
+        }
+    }
+    return null;
+}
+
+/** Jetzt (Europe/Berlin) im Format der Netzje-Zeiten. */
+function netzjeNow(): string
+{
+    return (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d\TH:i');
 }
 
 /** Sitzplan in feste Form bringen; Zuweisungen nur für Sitze im Raster und bestätigte Teilnehmer. */
@@ -2315,6 +2432,61 @@ function netzjeResponse(array $store): array
             'background' => $party['background'] === '' ? null : mediaUrl($party['background']),
         ],
         'slots' => $slots,
+        // Essen bestellen: nur für bestätigte Teilnehmer und Admins, sonst null
+        'food' => ($isAdmin || ($userId > 0 && in_array($userId, $party['attendees'], true)))
+            ? netzjeFoodResponse($store, $party, $userId, $isAdmin) : null,
+    ];
+}
+
+/** Bestellrunden für die Seite „Netzje“ (neueste zuerst) mit Summen; Namen der Konten aktuell, sonst gespeicherter Name. */
+function netzjeFoodResponse(array $store, array $party, int $userId, bool $isAdmin): array
+{
+    $rounds = [];
+    foreach (array_reverse($party['food_rounds']) as $round) {
+        $orders = [];
+        $total = 0;
+        $paidTotal = 0;
+        $withoutPrice = 0;
+        foreach ($round['orders'] as $order) {
+            $name = $order['user_id'] > 0 ? netzjeUserName($store, $order['user_id']) : '';
+            $orders[] = [
+                'id' => $order['id'],
+                'user_id' => $order['user_id'],
+                'name' => $name !== '' ? $name : ($order['name'] !== '' ? $order['name'] : 'Unbekannt'),
+                'guest' => $order['user_id'] === 0,
+                'text' => $order['text'],
+                'price' => $order['price'],
+                'paid' => $order['paid'],
+                'mine' => $userId > 0 && $order['user_id'] === $userId,
+            ];
+            if ($order['price'] === null) {
+                $withoutPrice++;
+            } else {
+                $total += $order['price'];
+                if ($order['paid']) {
+                    $paidTotal += $order['price'];
+                }
+            }
+        }
+        usort($orders, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']) ?: $a['id'] <=> $b['id']);
+        $rounds[] = [
+            'id' => $round['id'],
+            'shop' => $round['shop'],
+            'link' => $round['link'],
+            'note' => $round['note'],
+            'deadline' => $round['deadline'],
+            'status' => $round['status'],
+            'orders' => $orders,
+            'total' => $total,
+            'paid_total' => $paidTotal,
+            'without_price' => $withoutPrice,
+            'all_paid' => $orders !== [] && count(array_filter($orders, static fn(array $o): bool => !$o['paid'])) === 0,
+        ];
+    }
+    return [
+        'can_order' => $userId > 0 && in_array($userId, $party['attendees'], true),
+        'rounds' => $rounds,
+        'rounds_max' => NETZJE_FOOD_ROUNDS_MAX,
     ];
 }
 
@@ -4731,6 +4903,18 @@ function pruneNetzjeUsers(array &$store, array $validIds): int
             $removed++;
         }
     }
+    // Bestellungen gelöschter Konten bleiben für die Abrechnung stehen, nur unter dem zuletzt bekannten Namen
+    foreach ($store['netzje']['food_rounds'] as $roundIndex => $round) {
+        foreach ($round['orders'] as $orderIndex => $order) {
+            if ($order['user_id'] > 0 && !isset($valid[$order['user_id']])) {
+                $store['netzje']['food_rounds'][$roundIndex]['orders'][$orderIndex]['user_id'] = 0;
+                if ($order['name'] === '') {
+                    $store['netzje']['food_rounds'][$roundIndex]['orders'][$orderIndex]['name'] = 'Gelöschtes Konto';
+                }
+                $removed++;
+            }
+        }
+    }
     foreach ($store['netzje_history'] as $index => $party) {
         $store['netzje_history'][$index]['attendees'] = $keep($party['attendees']);
     }
@@ -6642,6 +6826,7 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
                 $store['netzje']['background'] = '';
             }
             $store['netzje']['slots'] = [];
+            $store['netzje']['food_rounds'] = [];
             $store['netzje']['attendees'] = [];
             $store['netzje']['requests'] = [];
             $store['netzje']['declined'] = [];
@@ -6927,6 +7112,187 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
                 return [['ok' => false, 'error' => 'Dieses Spiel gibt es nicht mehr.'], 404, false];
             }
             array_splice($store['netzje']['slots'], $slotIndex, 1);
+            return [netzjeResponse($store), 200, true];
+
+        case 'admin_netzje_food_round_save':
+            // Bestellrunde starten (id leer) oder Laden, Link, Bestellschluss und Hinweis ändern
+            requireAdmin($store);
+            if ($store['netzje']['start'] === '') {
+                return [['ok' => false, 'error' => 'Bitte zuerst den Termin der Party speichern.'], 422, false];
+            }
+            $shop = trim((string) ($payload['shop'] ?? ''));
+            if ($shop === '' || mb_strlen($shop, 'UTF-8') > 80) {
+                return [['ok' => false, 'error' => 'Bitte angeben, wo bestellt wird (höchstens 80 Zeichen).'], 422, false];
+            }
+            $link = validNetzjeFoodLink($payload['link'] ?? '');
+            if ($link === null) {
+                return [['ok' => false, 'error' => 'Der Link muss mit https:// beginnen (höchstens 300 Zeichen).'], 422, false];
+            }
+            $deadlineRaw = trim((string) ($payload['deadline'] ?? ''));
+            $deadline = $deadlineRaw === '' ? '' : validNetzjeTime($deadlineRaw);
+            if ($deadline === null) {
+                return [['ok' => false, 'error' => 'Der Bestellschluss ist keine gültige Zeit.'], 422, false];
+            }
+            $roundNote = trim((string) ($payload['note'] ?? ''));
+            if (mb_strlen($roundNote, 'UTF-8') > 200) {
+                return [['ok' => false, 'error' => 'Der Hinweis darf höchstens 200 Zeichen lang sein.'], 422, false];
+            }
+            $roundFields = ['shop' => $shop, 'link' => $link, 'deadline' => $deadline, 'note' => $roundNote];
+            $roundId = (int) ($payload['id'] ?? 0);
+            if ($roundId > 0) {
+                $roundIndex = netzjeFoodRoundIndex($store['netzje'], $roundId);
+                if ($roundIndex === null) {
+                    return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+                }
+                $store['netzje']['food_rounds'][$roundIndex] = array_merge($store['netzje']['food_rounds'][$roundIndex], $roundFields);
+            } else {
+                if (count($store['netzje']['food_rounds']) >= NETZJE_FOOD_ROUNDS_MAX) {
+                    return [['ok' => false, 'error' => 'Es sind höchstens ' . NETZJE_FOOD_ROUNDS_MAX . ' Bestellrunden je Party möglich. Lösche eine alte Runde.'], 422, false];
+                }
+                $store['netzje']['food_rounds'][] = ['id' => $store['netzje']['next_food_id'], 'status' => 'open', 'created_at' => netzjeNow(), 'orders' => []] + $roundFields;
+                $store['netzje']['next_food_id']++;
+            }
+            $store['netzje'] = normalizeNetzje($store['netzje']);
+            return [netzjeResponse($store), 200, true];
+
+        case 'admin_netzje_food_round_status':
+            // open = Eintragen möglich, closed = bestellt (Teilnehmer können nichts mehr ändern)
+            requireAdmin($store);
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['id'] ?? 0));
+            $roundStatus = (string) ($payload['status'] ?? '');
+            if ($roundIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+            }
+            if (!in_array($roundStatus, ['open', 'closed'], true)) {
+                return [['ok' => false, 'error' => 'Unbekannter Status.'], 422, false];
+            }
+            $store['netzje']['food_rounds'][$roundIndex]['status'] = $roundStatus;
+            return [netzjeResponse($store), 200, true];
+
+        case 'admin_netzje_food_round_delete':
+            requireAdmin($store);
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['id'] ?? 0));
+            if ($roundIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+            }
+            array_splice($store['netzje']['food_rounds'], $roundIndex, 1);
+            return [netzjeResponse($store), 200, true];
+
+        case 'netzje_food_order_save':
+            // Teilnehmer: eigene Bestellung, solange die Runde offen ist. Admin: jede Bestellung, auch für andere
+            // Teilnehmer (user_id) oder Gäste ohne Konto (name), auch nach dem Schließen.
+            [, $foodUser] = requireUser($store);
+            $foodAdmin = isAdminUser($store, $foodUser);
+            $foodUserId = (int) $foodUser['id'];
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['round_id'] ?? 0));
+            if ($roundIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+            }
+            $round = $store['netzje']['food_rounds'][$roundIndex];
+            if (!$foodAdmin) {
+                if (!in_array($foodUserId, $store['netzje']['attendees'], true)) {
+                    return [['ok' => false, 'error' => 'Bestellen können nur bestätigte Teilnehmer der Party.'], 403, false];
+                }
+                if ($round['status'] !== 'open') {
+                    return [['ok' => false, 'error' => 'Diese Runde ist schon bestellt. Sprich einen Admin an, wenn noch etwas fehlt.'], 409, false];
+                }
+            }
+            $orderText = netzjeText($payload['text'] ?? '', NETZJE_FOOD_TEXT_MAX + 1);
+            if ($orderText === '' || mb_strlen($orderText, 'UTF-8') > NETZJE_FOOD_TEXT_MAX) {
+                return [['ok' => false, 'error' => 'Bitte eintragen, was du bestellen willst (höchstens ' . NETZJE_FOOD_TEXT_MAX . ' Zeichen).'], 422, false];
+            }
+            $orderPrice = parseEuroCents($payload['price'] ?? '');
+            if ($orderPrice === false || (is_int($orderPrice) && $orderPrice > NETZJE_FOOD_PRICE_MAX_CENTS)) {
+                return [['ok' => false, 'error' => 'Der Preis muss leer oder ein Betrag wie 9,50 sein (höchstens ' . (NETZJE_FOOD_PRICE_MAX_CENTS / 100) . ' €).'], 422, false];
+            }
+            // Welche Bestellung? Admin: per order_id oder Person/Gast; Teilnehmer: immer die eigene
+            $orderIndex = null;
+            $targetUserId = $foodUserId;
+            $guestName = '';
+            if ($foodAdmin && (int) ($payload['order_id'] ?? 0) > 0) {
+                $orderIndex = netzjeFoodOrderIndex($round, (int) $payload['order_id']);
+                if ($orderIndex === null) {
+                    return [['ok' => false, 'error' => 'Diese Bestellung gibt es nicht mehr.'], 404, false];
+                }
+                $targetUserId = $round['orders'][$orderIndex]['user_id'];
+            } elseif ($foodAdmin && array_key_exists('user_id', $payload)) {
+                $targetUserId = (int) $payload['user_id'];
+                if ($targetUserId === 0) {
+                    $guestName = trim((string) ($payload['name'] ?? ''));
+                    if ($guestName === '' || mb_strlen($guestName, 'UTF-8') > 40) {
+                        return [['ok' => false, 'error' => 'Bitte den Namen des Gastes eingeben (höchstens 40 Zeichen).'], 422, false];
+                    }
+                } elseif ($targetUserId < 0 || findUserIndex($store['users'], $targetUserId) === null) {
+                    return [['ok' => false, 'error' => 'Diese Person wurde nicht gefunden.'], 404, false];
+                }
+            }
+            if ($orderIndex === null && $targetUserId > 0) {
+                foreach ($round['orders'] as $index => $existingOrder) {
+                    if ($existingOrder['user_id'] === $targetUserId) {
+                        $orderIndex = $index;
+                        break;
+                    }
+                }
+            }
+            $orderFields = ['text' => $orderText, 'price' => $orderPrice, 'updated_at' => netzjeNow()];
+            if ($orderIndex === null) {
+                if (count($round['orders']) >= NETZJE_FOOD_ORDERS_MAX) {
+                    return [['ok' => false, 'error' => 'Diese Runde ist voll (' . NETZJE_FOOD_ORDERS_MAX . ' Bestellungen).'], 422, false];
+                }
+                $round['orders'][] = [
+                    'id' => $store['netzje']['next_food_id'],
+                    'user_id' => $targetUserId,
+                    'name' => $targetUserId > 0 ? netzjeUserName($store, $targetUserId) : $guestName,
+                    'paid' => false,
+                ] + $orderFields;
+                $store['netzje']['next_food_id']++;
+            } else {
+                // Geänderte Bestellung: „bezahlt“ bleibt nur, wenn der Preis gleich bleibt
+                $previous = $round['orders'][$orderIndex];
+                $orderFields['paid'] = $previous['paid'] && $previous['price'] === $orderPrice;
+                if ($targetUserId > 0) {
+                    $orderFields['name'] = netzjeUserName($store, $targetUserId) ?: $previous['name'];
+                } elseif ($foodAdmin && trim((string) ($payload['name'] ?? '')) !== '') {
+                    $orderFields['name'] = mb_substr(trim((string) $payload['name']), 0, 40, 'UTF-8');
+                }
+                $round['orders'][$orderIndex] = array_merge($previous, $orderFields);
+            }
+            $store['netzje']['food_rounds'][$roundIndex] = $round;
+            $store['netzje'] = normalizeNetzje($store['netzje']);
+            return [netzjeResponse($store), 200, true];
+
+        case 'netzje_food_order_delete':
+            // Teilnehmer: eigene Bestellung in offener Runde; Admin: jede (order_id)
+            [, $foodUser] = requireUser($store);
+            $foodAdmin = isAdminUser($store, $foodUser);
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['round_id'] ?? 0));
+            if ($roundIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+            }
+            $round = $store['netzje']['food_rounds'][$roundIndex];
+            $orderIndex = netzjeFoodOrderIndex($round, (int) ($payload['order_id'] ?? 0));
+            if ($orderIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellung gibt es nicht mehr.'], 404, false];
+            }
+            if (!$foodAdmin) {
+                if ($round['orders'][$orderIndex]['user_id'] !== (int) $foodUser['id']) {
+                    return [['ok' => false, 'error' => 'Du kannst nur deine eigene Bestellung löschen.'], 403, false];
+                }
+                if ($round['status'] !== 'open') {
+                    return [['ok' => false, 'error' => 'Diese Runde ist schon bestellt. Sprich einen Admin an.'], 409, false];
+                }
+            }
+            array_splice($store['netzje']['food_rounds'][$roundIndex]['orders'], $orderIndex, 1);
+            return [netzjeResponse($store), 200, true];
+
+        case 'admin_netzje_food_paid':
+            requireAdmin($store);
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['round_id'] ?? 0));
+            $orderIndex = $roundIndex === null ? null : netzjeFoodOrderIndex($store['netzje']['food_rounds'][$roundIndex], (int) ($payload['order_id'] ?? 0));
+            if ($orderIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellung gibt es nicht mehr.'], 404, false];
+            }
+            $store['netzje']['food_rounds'][$roundIndex]['orders'][$orderIndex]['paid'] = !empty($payload['paid']);
             return [netzjeResponse($store), 200, true];
 
         case 'admin_save_gameserver':
