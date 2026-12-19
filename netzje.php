@@ -71,6 +71,7 @@ require __DIR__ . '/includes/site-header.php';
             </div>
         </div>
         <p class="netzje-note" id="foodNote"></p>
+        <p class="netzje-status pending" id="foodUnlinked" hidden></p>
         <div class="food-rounds" id="foodRounds"></div>
     </section>
 
@@ -637,6 +638,15 @@ require __DIR__ . '/includes/site-header.php';
             ? (isAdmin ? 'Nur bestätigte Teilnehmer und Admins sehen diesen Bereich.' : 'Trag ein, was du willst, solange die Runde offen ist. Nur Teilnehmer sehen die Liste.')
             : (isAdmin ? 'Noch keine Bestellrunde. Mit „Bestellrunde starten“ legst du fest, wo bestellt wird – dann tragen alle Teilnehmer ihre Wünsche ein.'
                 : 'Sobald ein Admin eine Bestellrunde startet (z. B. Pizza), trägst du hier ein, was du bestellen willst.');
+        // Admin: wen der Discord-Bot nicht anschreiben kann
+        const unlinked = byId('foodUnlinked');
+        const missing = isAdmin && Array.isArray(food.unlinked) ? food.unlinked : [];
+        unlinked.hidden = !isAdmin || (food.bot_ready && missing.length === 0);
+        if (isAdmin && !food.bot_ready) {
+            unlinked.textContent = 'Der Discord-Bot kann noch niemanden anschreiben: In der config.php fehlt BOT_SHARED_TOKEN (derselbe Wert wie WEBSITE_API_TOKEN beim Bot).';
+        } else if (missing.length > 0) {
+            unlinked.textContent = `Ohne Discord-Verknüpfung – der Bot erreicht sie nicht: ${missing.join(', ')}. Verknüpfen unter „Mein Account“ oder im Adminbereich (Benutzer bearbeiten).`;
+        }
         const nodes = [];
         const done = [];
         for (const round of food.rounds) {
@@ -758,7 +768,14 @@ require __DIR__ . '/includes/site-header.php';
                 ? button('Bestellt – Runde schließen', 'primary-button', () => runAction('admin_netzje_food_round_status', { id: round.id, status: 'closed' }, null, 'Runde geschlossen – jetzt kann niemand mehr etwas ändern.'))
                 : button('Wieder öffnen', 'secondary-button', () => runAction('admin_netzje_food_round_status', { id: round.id, status: 'open' }, null, 'Runde wieder offen.')));
         }
+        if (isAdmin && !open && round.orders.some(order => !order.paid && order.price !== null)) {
+            actions.append(button('An Bezahlen erinnern', 'secondary-button', () => remindFoodPayment(round)));
+        }
         if (actions.childElementCount > 0) card.append(actions);
+        if (isAdmin && round.pay_remind_at) {
+            const at = parseTime(round.pay_remind_at);
+            if (at) card.append(el('p', 'netzje-muted', `Zahlungserinnerung zuletzt angestoßen: ${fmtDay(at)} ${fmtTime(at)} Uhr (der Discord-Bot verschickt sie innerhalb einer Minute).`));
+        }
         return card;
     }
 
@@ -844,6 +861,12 @@ require __DIR__ . '/includes/site-header.php';
     async function deleteFoodOrder(round, order) {
         if (!confirm(order.mine ? 'Deine Bestellung löschen?' : `Bestellung von ${order.name} löschen?`)) return;
         await runAction('netzje_food_order_delete', { round_id: round.id, order_id: order.id }, null, 'Bestellung gelöscht.');
+    }
+
+    async function remindFoodPayment(round) {
+        const unpaid = round.orders.filter(order => !order.paid && order.price !== null);
+        if (!confirm(`Der Discord-Bot schreibt ${unpaid.length === 1 ? 'einer Person' : `${unpaid.length} Personen`} mit offenem Betrag eine Direktnachricht (${unpaid.map(order => order.name).join(', ')}). Gäste ohne Account erreicht er nicht. Erinnern?`)) return;
+        await runAction('admin_netzje_food_pay_remind', { id: round.id }, null, 'Erinnerung angestoßen – der Bot verschickt sie gleich.');
     }
 
     async function deleteFoodRound(round) {
@@ -1465,11 +1488,17 @@ require __DIR__ . '/includes/site-header.php';
         }
     }
 
+    let jumpedToFood = false;
     async function load() {
         try {
             state.data = await api('netzje');
             state.csrf = state.data.csrf_token || state.csrf;
             renderAll();
+            // Link aus der Discord-Nachricht (netzje.php#essen): zum Bereich „Essen bestellen“ springen, sobald er da ist
+            if (location.hash === '#essen' && !jumpedToFood && !byId('foodPanel').hidden) {
+                jumpedToFood = true;
+                byId('foodPanel').scrollIntoView({ block: 'start' });
+            }
         } catch (error) {
             byId('partyBody').replaceChildren(el('p', 'widget-empty', error.message));
         }

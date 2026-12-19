@@ -441,6 +441,32 @@ function gameHttpGet(string $url): ?array
  * Steam-Name aus Eingabe: Profil-URL (…/id/NAME oder …/profiles/ID),
  * SteamID64 (17 Ziffern) oder eigener Profilname. Leer = kein Steam-Konto.
  */
+/** Discord-Benutzer-ID (17–20 Ziffern) für Pings des Bots; '' = nicht verknüpft. Ungültig → HTTP 422. */
+function validateDiscordId($value): string
+{
+    $raw = trim((string) $value);
+    if ($raw === '') {
+        return '';
+    }
+    if (!preg_match('/^\d{17,20}$/', $raw)) {
+        respond(['ok' => false, 'error' => 'Die Discord-ID besteht aus 17 bis 20 Ziffern (in Discord: Entwicklermodus an, Rechtsklick auf dich → „Benutzer-ID kopieren“).'], 422);
+    }
+    return $raw;
+}
+
+/** Eine Discord-ID gehört höchstens zu einem Account. */
+function ensureUniqueDiscordId(array $users, string $discordId, int $exceptId): void
+{
+    if ($discordId === '') {
+        return;
+    }
+    foreach ($users as $user) {
+        if ((string) ($user['discord_id'] ?? '') === $discordId && (int) $user['id'] !== $exceptId) {
+            respond(['ok' => false, 'error' => 'Dieses Discord-Konto ist schon mit einem anderen Account verknüpft. Sprich einen Admin an.'], 409);
+        }
+    }
+}
+
 function validateSteamName($value): string
 {
     $raw = trim((string) $value);
@@ -2141,6 +2167,7 @@ function normalizeNetzje($value): array
  * note, deadline (Bestellschluss, nur Anzeige), status (open = Eintragen möglich, closed = bestellt/gesperrt),
  * created_at, orders. Bestellung: id, user_id (0 = Gast, vom Admin eingetragen), name (Gastname bzw. letzter
  * bekannter Name des Kontos), text, price (Cent oder null = ohne Preis), paid, updated_at.
+ * pay_remind / pay_remind_at: Zahlungserinnerungen, die ein Admin angestoßen hat (der Discord-Bot verschickt sie).
  * Je Runde höchstens eine Bestellung pro Konto. IDs für Runden und Bestellungen kommen aus next_food_id.
  * Gibt [Runden, next_food_id] zurück.
  */
@@ -2197,6 +2224,9 @@ function normalizeNetzjeFood($value, int $nextId): array
             'deadline' => validNetzjeTime($round['deadline'] ?? '') ?? '',
             'status' => ($round['status'] ?? 'open') === 'closed' ? 'closed' : 'open',
             'created_at' => validNetzjeTime($round['created_at'] ?? '') ?? '',
+            // Zahlungserinnerung: Zähler, den der Discord-Bot beobachtet (jede Erhöhung = eine Erinnerung)
+            'pay_remind' => max(0, min(9999, (int) ($round['pay_remind'] ?? 0))),
+            'pay_remind_at' => validNetzjeTime($round['pay_remind_at'] ?? '') ?? '',
             'orders' => array_slice($orders, 0, NETZJE_FOOD_ORDERS_MAX),
         ];
     }
@@ -2476,6 +2506,7 @@ function netzjeFoodResponse(array $store, array $party, int $userId, bool $isAdm
             'note' => $round['note'],
             'deadline' => $round['deadline'],
             'status' => $round['status'],
+            'pay_remind_at' => $round['pay_remind_at'],
             'orders' => $orders,
             'total' => $total,
             'paid_total' => $paidTotal,
@@ -2483,11 +2514,23 @@ function netzjeFoodResponse(array $store, array $party, int $userId, bool $isAdm
             'all_paid' => $orders !== [] && count(array_filter($orders, static fn(array $o): bool => !$o['paid'])) === 0,
         ];
     }
-    return [
+    $result = [
         'can_order' => $userId > 0 && in_array($userId, $party['attendees'], true),
         'rounds' => $rounds,
         'rounds_max' => NETZJE_FOOD_ROUNDS_MAX,
     ];
+    if ($isAdmin) {
+        // Für den Hinweis „ohne Discord“: bestätigte Teilnehmer, die der Bot nicht anschreiben kann
+        $result['unlinked'] = [];
+        foreach ($party['attendees'] as $attendeeId) {
+            $attendeeIndex = findUserIndex($store['users'], $attendeeId);
+            if ($attendeeIndex !== null && (string) ($store['users'][$attendeeIndex]['discord_id'] ?? '') === '') {
+                $result['unlinked'][] = netzjeUserName($store, $attendeeId);
+            }
+        }
+        $result['bot_ready'] = defined('BOT_SHARED_TOKEN') && (string) BOT_SHARED_TOKEN !== '';
+    }
+    return $result;
 }
 
 /** Host als IPv4/IPv6-Adresse oder Domainname; sonst null. */
@@ -3850,6 +3893,7 @@ function normalizeStore(array $store): array
         $user['steam_name'] = preg_match('/^(?:\d{17}|[A-Za-z0-9_-]{2,' . STEAM_NAME_MAX . '})$/', (string) ($user['steam_name'] ?? ''))
             ? (string) $user['steam_name']
             : '';
+        $user['discord_id'] = preg_match('/^\d{17,20}$/', (string) ($user['discord_id'] ?? '')) ? (string) $user['discord_id'] : '';
         $user['defaults_effective_from'] = validIsoDate((string) ($user['defaults_effective_from'] ?? ''))
             ? (string) $user['defaults_effective_from']
             : (new DateTimeImmutable('today', new DateTimeZone('Europe/Berlin')))->format('Y-m-d');
@@ -5051,7 +5095,7 @@ function cleanupData(array &$store, bool $apply): array
         }
     }
     $knownUser = array_flip(['id', 'username', 'password_hash', 'player_id', 'must_change_password', 'is_author', 'session_version',
-        'default_weekdays', 'avatar', 'steam_name', 'email', 'reset_token_hash', 'reset_expires_at', 'defaults_effective_from', 'created_at', 'updated_at']);
+        'default_weekdays', 'avatar', 'steam_name', 'discord_id', 'email', 'reset_token_hash', 'reset_expires_at', 'defaults_effective_from', 'created_at', 'updated_at']);
     foreach ($store['users'] as $index => $user) {
         foreach (array_keys($user) as $key) {
             if (!isset($knownUser[$key])) {
@@ -5217,6 +5261,7 @@ function bootstrapResponse(array $store): array
             'avatar' => (string) ($currentUser['avatar'] ?? ''),
             'steam_name' => (string) ($currentUser['steam_name'] ?? ''),
             'steam_profile' => steamProfileUrl((string) ($currentUser['steam_name'] ?? '')),
+            'discord_id' => (string) ($currentUser['discord_id'] ?? ''),
             'email' => (string) ($currentUser['email'] ?? ''),
             'default_weekdays' => normalizeWeekdays($currentUser['default_weekdays'] ?? []),
         ],
@@ -5249,6 +5294,7 @@ function bootstrapResponse(array $store): array
                 'is_author' => !empty($user['is_author']),
                 'steam_name' => (string) ($user['steam_name'] ?? ''),
                 'steam_profile' => steamProfileUrl((string) ($user['steam_name'] ?? '')),
+                'discord_id' => (string) ($user['discord_id'] ?? ''),
                 'email' => (string) ($user['email'] ?? ''),
             ];
         }
@@ -5473,6 +5519,94 @@ if ($action === 'gameservers_config') {
         'port' => $server['query_port'] > 0 ? $server['query_port'] : $server['port'],
         'query' => $server['query'],
     ] + ($server['query'] === 'rcon' && $sendSecrets ? ['secret' => $server['query_secret']] : []), $configStore['gameservers'])]);
+}
+
+if ($action === 'discord_members') {
+    // Für „Mein Account“ und die Benutzerverwaltung: Discord-Mitglieder, die der Bot kennt (Name + ID), nur für Angemeldete
+    $membersStore = readStore();
+    requireUser($membersStore);
+    session_write_close();
+    $members = [];
+    $membersData = (defined('BOT_STATS_URL') && BOT_STATS_URL !== '') ? botStatsData(0, statsExcludedIds($membersStore)) : null;
+    foreach (is_array($membersData['roster'] ?? null) ? $membersData['roster'] : [] as $member) {
+        $memberId = (string) ($member['id'] ?? '');
+        $memberName = mb_substr(trim((string) ($member['name'] ?? '')), 0, 60, 'UTF-8');
+        if (preg_match('/^\d{17,20}$/', $memberId) && $memberName !== '') {
+            $members[] = ['id' => $memberId, 'name' => $memberName];
+        }
+    }
+    usort($members, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+    respond(['ok' => true, 'members' => $members]);
+}
+
+if ($action === 'netzje_food_bot') {
+    // Für den Discord-Bot (ab 1.20.0): Bestellrunden der aktuellen Netzje mit den Leuten, die er anschreiben soll.
+    // Enthält Discord-IDs und Bestellungen, deshalb nur mit gesetztem BOT_SHARED_TOKEN (sonst wäre sie öffentlich).
+    if (!defined('BOT_SHARED_TOKEN') || (string) BOT_SHARED_TOKEN === '') {
+        respond(['ok' => false, 'error' => 'BOT_SHARED_TOKEN fehlt in der config.php – ohne Schlüssel gibt es diese Schnittstelle nicht.'], 403);
+    }
+    requireBotToken();
+    session_write_close();
+    $foodStore = readStore();
+    $foodParty = normalizeNetzje($foodStore['netzje'] ?? []);
+    $foodRounds = [];
+    foreach ($foodParty['food_rounds'] as $round) {
+        $people = [];
+        $add = static function (int $id) use (&$people, $foodStore, $foodParty): void {
+            if ($id <= 0 || isset($people[$id])) {
+                return;
+            }
+            $index = findUserIndex($foodStore['users'], $id);
+            if ($index === null) {
+                return;
+            }
+            $people[$id] = [
+                'user_id' => $id,
+                'name' => netzjeUserName($foodStore, $id),
+                'discord_id' => (string) ($foodStore['users'][$index]['discord_id'] ?? '') ?: null,
+                'attendee' => in_array($id, $foodParty['attendees'], true),
+                'ordered' => false,
+                'text' => '',
+                'price' => null,
+                'paid' => false,
+            ];
+        };
+        foreach ($foodParty['attendees'] as $attendeeId) {
+            $add($attendeeId);
+        }
+        $total = 0;
+        foreach ($round['orders'] as $order) {
+            $total += (int) $order['price'];
+            if ($order['user_id'] <= 0) {
+                continue; // Gäste ohne Account erreicht der Bot nicht
+            }
+            $add($order['user_id']);
+            if (isset($people[$order['user_id']])) {
+                $people[$order['user_id']] = array_merge($people[$order['user_id']], [
+                    'ordered' => true, 'text' => $order['text'], 'price' => $order['price'], 'paid' => $order['paid'],
+                ]);
+            }
+        }
+        $foodRounds[] = [
+            'id' => $round['id'],
+            'shop' => $round['shop'],
+            'link' => $round['link'],
+            'note' => $round['note'],
+            'deadline' => $round['deadline'],
+            'status' => $round['status'],
+            'created_at' => $round['created_at'],
+            'pay_remind' => $round['pay_remind'],
+            'orders_count' => count($round['orders']),
+            'total' => $total,
+            'people' => array_values($people),
+        ];
+    }
+    respond([
+        'ok' => true,
+        'now' => netzjeNow(),
+        'party' => ['title' => $foodParty['title'], 'start' => $foodParty['start'], 'end' => $foodParty['end']],
+        'rounds' => $foodRounds,
+    ]);
 }
 
 if ($action === 'donation_supporters') {
@@ -6286,6 +6420,11 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             if (array_key_exists('steam_name', $payload)) {
                 $store['users'][$userIndex]['steam_name'] = validateSteamName($payload['steam_name']);
             }
+            if (array_key_exists('discord_id', $payload)) {
+                $discordId = validateDiscordId($payload['discord_id']);
+                ensureUniqueDiscordId($store['users'], $discordId, (int) $user['id']);
+                $store['users'][$userIndex]['discord_id'] = $discordId;
+            }
             if (array_key_exists('email', $payload)) {
                 $email = validateEmail($payload['email']);
                 ensureUniqueEmail($store['users'], $email, (int) $user['id']);
@@ -6514,6 +6653,11 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             $store['users'][$targetIndex]['is_author'] = !empty($payload['is_author']);
             if (array_key_exists('steam_name', $payload)) {
                 $store['users'][$targetIndex]['steam_name'] = validateSteamName($payload['steam_name']);
+            }
+            if (array_key_exists('discord_id', $payload)) {
+                $discordId = validateDiscordId($payload['discord_id']);
+                ensureUniqueDiscordId($store['users'], $discordId, $targetId);
+                $store['users'][$targetIndex]['discord_id'] = $discordId;
             }
             if (array_key_exists('email', $payload)) {
                 $email = validateEmail($payload['email']);
@@ -7283,6 +7427,21 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
                 }
             }
             array_splice($store['netzje']['food_rounds'][$roundIndex]['orders'], $orderIndex, 1);
+            return [netzjeResponse($store), 200, true];
+
+        case 'admin_netzje_food_pay_remind':
+            // Der Discord-Bot schickt allen mit offenem Betrag eine Direktnachricht (er sieht den erhöhten Zähler)
+            requireAdmin($store);
+            $roundIndex = netzjeFoodRoundIndex($store['netzje'], (int) ($payload['id'] ?? 0));
+            if ($roundIndex === null) {
+                return [['ok' => false, 'error' => 'Diese Bestellrunde gibt es nicht mehr.'], 404, false];
+            }
+            $unpaid = array_filter($store['netzje']['food_rounds'][$roundIndex]['orders'], static fn(array $o): bool => !$o['paid'] && $o['price'] !== null);
+            if ($unpaid === []) {
+                return [['ok' => false, 'error' => 'Alle Bestellungen mit Preis sind schon bezahlt.'], 422, false];
+            }
+            $store['netzje']['food_rounds'][$roundIndex]['pay_remind']++;
+            $store['netzje']['food_rounds'][$roundIndex]['pay_remind_at'] = netzjeNow();
             return [netzjeResponse($store), 200, true];
 
         case 'admin_netzje_food_paid':

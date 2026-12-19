@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 2.46.0 — Discord-Konto verknüpfen, Essensbestellung mit dem Discord-Bot
+
+- **Neu in „Mein Account“: „Discord-Konto“.** Jeder wählt sich aus der Mitgliederliste des Discord-Bots aus oder trägt seine Discord-ID von Hand ein. Admins setzen und korrigieren es in der Benutzerverwaltung („Benutzer bearbeiten“); die Liste zeigt „ohne Discord“. Ein Discord-Konto gehört höchstens zu einem Account
+- **Essen bestellen mit dem Discord-Bot (ab Bot 1.20.0):** Startet ein Admin eine Bestellrunde, schreibt der Bot den bestätigten Teilnehmern eine Direktnachricht mit Link zur Netzje-Seite. Dazu kommen eine Erinnerung kurz vor dem Bestellschluss (nur an die, die noch nichts eingetragen haben), „Bestellt“ an alle mit Bestellung und auf Knopfdruck eine Zahlungserinnerung
+- **Neuer Knopf „An Bezahlen erinnern“** an geschlossenen Runden mit offenen Beträgen. Darunter steht, wann zuletzt erinnert wurde
+- Im Bereich „Essen bestellen“ sehen Admins, welche Teilnehmer ohne Discord-Verknüpfung sind (der Bot erreicht sie nicht) und ob der Bot-Schlüssel fehlt
+- Link aus der Discord-Nachricht: `netzje.php#essen` springt direkt zum Bereich „Essen bestellen“
+- Neue Schnittstellen: `discord_members` (Mitgliederliste für die Auswahl, nur für Angemeldete), `netzje_food_bot` (für den Bot, **nur mit `BOT_SHARED_TOKEN`** in der `config.php`, sonst 403), Aktion `admin_netzje_food_pay_remind`
+
 ## 2.45.0 — Netzje: Essen bestellen
 
 - **Neuer Bereich „Essen bestellen“ auf der Netzje-Seite.** Ein Admin startet eine Bestellrunde: wo bestellt wird (z. B. „Pizzeria Da Mario“), optional ein Link zur Speisekarte, ein Bestellschluss und ein Hinweis. Pro Party sind mehrere Runden möglich (z. B. abends Pizza, morgens Brötchen), höchstens 20

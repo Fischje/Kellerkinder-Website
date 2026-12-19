@@ -298,6 +298,12 @@ require __DIR__ . '/includes/site-header.php';
                     <input type="text" id="profileSteamName" data-bwignore data-1p-ignore data-lpignore="true" maxlength="120" autocomplete="off" placeholder="z. B. fischje oder steamcommunity.com/id/fischje">
                     <p class="field-help">Profilname, SteamID oder Profil-Link. Für die Steam-Erfolge müssen Profil und Spieldetails auf Steam öffentlich sein.</p>
                 </div>
+                <div class="account-field">
+                    <label for="profileDiscord">Discord-Konto <span class="account-optional">optional</span></label>
+                    <select id="profileDiscord"></select>
+                    <input type="text" id="profileDiscordId" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Discord-ID, z. B. 123456789012345678" hidden>
+                    <p class="field-help">Dann schreibt dir der Discord-Bot, z. B. wenn bei der Netzje Essen bestellt wird. Nicht in der Liste? Discord: Einstellungen → Erweitert → Entwicklermodus, dann Rechtsklick auf dich → „Benutzer-ID kopieren“.</p>
+                </div>
             </section>
 
             <section class="account-section">
@@ -446,6 +452,7 @@ require __DIR__ . '/includes/site-header.php';
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="assets/discord-picker.js?v=<?= htmlspecialchars($appVersion, ENT_QUOTES, 'UTF-8') ?>"></script>
 <script nonce="<?= htmlspecialchars($cspNonce, ENT_QUOTES, 'UTF-8') ?>">
     const STATUS_META = {
         online: { icon: '⚔', label: 'Online', className: 'online' },
@@ -1112,12 +1119,15 @@ require __DIR__ . '/includes/site-header.php';
         requestAnimationFrame(() => byId('registerUsername').focus());
     }
 
+    const profileDiscordPicker = window.kkDiscordPicker.attach(byId('profileDiscord'), byId('profileDiscordId'));
+
     function openProfileDialog() {
         if (!state.auth.logged_in || state.auth.must_change_password) return;
         const user = state.auth.user || {};
         byId('profileUsername').textContent = user.username || '';
         byId('profilePlayerName').value = user.player_name || '';
         byId('profileSteamName').value = user.steam_profile || '';
+        profileDiscordPicker.set(user.discord_id || '');
         byId('profileEmail').value = user.email || '';
         byId('profileAvatarInput').value = '';
         profileAvatarData = user.avatar || '';
@@ -1359,6 +1369,7 @@ require __DIR__ . '/includes/site-header.php';
                 default_weekdays: weekdays,
                 avatar: profileAvatarData,
                 steam_name: byId('profileSteamName').value,
+                discord_id: profileDiscordPicker.get(),
                 email: byId('profileEmail').value
             });
             profileDialog.close();

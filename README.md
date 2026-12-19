@@ -23,7 +23,7 @@ Mobiloptimierter PHP-Kalender zur Planung gemeinsamer Spielabende mit Benutzerko
 - Automatische Versionsanzeige im Footer
 - „Passwort vergessen“ per E-Mail: Link zum Zurücksetzen, 60 Minuten gültig, nur einmal nutzbar (E-Mail-Adresse im Account ist freiwillig, siehe „Passwort vergessen (E-Mail)“)
 - Setzt ein Admin ein neues Passwort, wird die bestehende Sitzung ungültig und der Benutzer muss das vorläufige Passwort nach der nächsten Anmeldung erneut ändern
-- Seite „Netzje“: LAN-Party mit Termin, begrenzten Plätzen (Zusagen sind Anfragen, ein Admin bestätigt oder lehnt ab), Ort (nur für Angemeldete), Mitbringliste, Teilnehmerliste, Stundenplan als Zeitleiste mit Anmeldung (Platzlimit und Warteliste), Spielvorschlägen, eingebettetem Twitch-/YouTube-Stream und „Essen bestellen“ (Bestellrunden für Pizza & Co.: Teilnehmer tragen ihre Bestellung mit Preis ein, Admins schließen die Runde und haken ab, wer bezahlt hat)
+- Seite „Netzje“: LAN-Party mit Termin, begrenzten Plätzen (Zusagen sind Anfragen, ein Admin bestätigt oder lehnt ab), Ort (nur für Angemeldete), Mitbringliste, Teilnehmerliste, Stundenplan als Zeitleiste mit Anmeldung (Platzlimit und Warteliste), Spielvorschlägen, eingebettetem Twitch-/YouTube-Stream und „Essen bestellen“ (Bestellrunden für Pizza & Co.: Teilnehmer tragen ihre Bestellung mit Preis ein, Admins schließen die Runde und haken ab, wer bezahlt hat; der Discord-Bot schreibt die Teilnehmer per Direktnachricht an, siehe „Sicherheit“ zu `BOT_SHARED_TOKEN`)
 - Spenden gegen die Serverkosten: Fortschrittsbalken über den Servern und als Seitenleisten-Kasten „Spenden (Serverkosten)“; Kosten und Spenden je Monat von Hand im Adminbereich (siehe „Spenden“)
 - Seite „Server“: Gameserver im Kartenraster mit Spiele-Logo, IP, Passwort (nur für Angemeldete lesbar, sonst Sternchen) und Online-/Offline-Status vom Discord-Bot; Admins pflegen die Server direkt auf der Seite
 - Discord-Abfrage über `/kalender`
@@ -244,6 +244,10 @@ Kalenderdaten, Blog-Beiträge, Galerie, Netzje-Archiv und die Spielzeit bleiben 
   (enthält Discord-IDs) fragt nur der Discord-Bot ab. Mit `const BOT_SHARED_TOKEN = '…';` in `config.php`
   sind sie nur noch mit diesem Schlüssel erreichbar; der Bot schickt ihn mit, wenn in seiner `.env`
   derselbe Wert als `WEBSITE_API_TOKEN` steht. Ohne Eintrag bleiben sie offen (wie bisher).
+- `api.php?action=netzje_food_bot` (Essensbestellungen mit Discord-IDs, für die Direktnachrichten des Bots) gibt es
+  **nur mit `BOT_SHARED_TOKEN`**; ohne Schlüssel antwortet sie mit 403 und der Bot schreibt niemanden an.
+- Discord-Konto im Account: Andere Mitglieder sehen es nicht; die Auswahlliste (`discord_members`, Namen und IDs der
+  Discord-Mitglieder, die der Bot kennt) sehen nur Angemeldete.
 
 ## Aktualisieren
 

@@ -187,6 +187,7 @@
         }
 
         /* Essen bestellen */
+        #foodPanel { scroll-margin-top: 150px; } /* Sprung über netzje.php#essen: nicht unter der Kopfleiste */
         .food-rounds { display: grid; gap: 14px; }
         .food-round.open { border-left: 4px solid var(--accent, #76e36c); }
         .food-round-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; margin-bottom: 6px; }

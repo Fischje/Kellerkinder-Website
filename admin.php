@@ -213,6 +213,12 @@ require __DIR__ . '/includes/site-header.php';
             <label for="adminUserSteamName">Steam-Name (optional)</label>
             <input type="text" id="adminUserSteamName" data-bwignore data-1p-ignore data-lpignore="true" maxlength="120" autocomplete="off" placeholder="Profilname, SteamID oder Profil-Link">
         </div>
+        <div id="adminUserDiscordRow">
+            <label for="adminUserDiscord">Discord-Konto (optional)</label>
+            <select id="adminUserDiscord"></select>
+            <input type="text" id="adminUserDiscordId" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="Discord-ID, z. B. 123456789012345678" hidden>
+            <p class="field-help">Damit der Discord-Bot die Person anschreiben kann, z. B. wenn bei der Netzje eine Essensbestellung startet.</p>
+        </div>
         <div class="form-row">
             <div>
                 <label for="adminUserPassword" id="adminUserPasswordLabel">Vorläufiges Passwort</label>
@@ -239,6 +245,7 @@ require __DIR__ . '/includes/site-header.php';
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="assets/discord-picker.js?v=<?= htmlspecialchars($appVersion, ENT_QUOTES, 'UTF-8') ?>"></script>
 <script nonce="<?= htmlspecialchars($cspNonce, ENT_QUOTES, 'UTF-8') ?>">
     const byId = (id) => document.getElementById(id);
     const state = { csrf: '', settings: null, features: null, netzje: null, dirty: false };
@@ -477,7 +484,7 @@ require __DIR__ . '/includes/site-header.php';
             const title = el('strong', '', user.username);
             if (user.is_admin) title.append(el('span', 'account-badge admin', 'Admin'));
             else if (user.is_author) title.append(el('span', 'account-badge', 'Autor'));
-            info.append(title, el('small', '', `Spieler: ${user.player_name || 'nicht zugeordnet'}${user.email ? '' : ' · ohne E-Mail'}${user.must_change_password ? ' · Passwortänderung offen' : ''}`));
+            info.append(title, el('small', '', `Spieler: ${user.player_name || 'nicht zugeordnet'}${user.email ? '' : ' · ohne E-Mail'}${user.discord_id ? '' : ' · ohne Discord'}${user.must_change_password ? ' · Passwortänderung offen' : ''}`));
             const edit = el('button', 'secondary-button', 'Bearbeiten');
             edit.type = 'button';
             edit.addEventListener('click', () => openUserDialog(user));
@@ -486,6 +493,8 @@ require __DIR__ . '/includes/site-header.php';
         }
         byId('adminPlayerNames').value = ((state.admin && state.admin.admin_player_names) || []).join('\n');
     }
+
+    const adminDiscordPicker = window.kkDiscordPicker.attach(byId('adminUserDiscord'), byId('adminUserDiscordId'));
 
     function openUserDialog(user = null) {
         const editMode = Boolean(user);
@@ -499,6 +508,8 @@ require __DIR__ . '/includes/site-header.php';
         byId('adminUserEmail').value = user ? user.email || '' : '';
         // Den Steam-Namen trägt beim Anlegen der Spieler selbst ein
         byId('adminUserSteamRow').hidden = !editMode;
+        byId('adminUserDiscordRow').hidden = !editMode;
+        if (editMode) adminDiscordPicker.set(user.discord_id || '');
         byId('adminUserDialogTitle').textContent = editMode ? 'Benutzer bearbeiten' : 'Benutzer anlegen';
         byId('adminUserDialogSubtitle').textContent = editMode
             ? 'Benutzername und Spielerzuordnung ändern oder ein vorläufiges neues Passwort setzen.'
@@ -543,6 +554,7 @@ require __DIR__ . '/includes/site-header.php';
                 player_name: byId('adminUserPlayerName').value,
                 is_author: byId('adminUserIsAuthor').checked,
                 steam_name: editMode ? byId('adminUserSteamName').value : undefined,
+                discord_id: editMode ? adminDiscordPicker.get() : undefined,
                 email: byId('adminUserEmail').value,
                 password,
                 password_confirmation: confirmation,
