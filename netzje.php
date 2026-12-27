@@ -65,7 +65,7 @@ require __DIR__ . '/includes/site-header.php';
 
     <section class="netzje-panel" id="foodPanel" hidden>
         <div class="netzje-head">
-            <h2 class="section-title"><span class="accent">Essen</span> bestellen</h2>
+            <h2 class="section-title"><span class="accent">Essen</span> <span id="foodTitle">bestellen</span></h2>
             <div class="netzje-actions">
                 <button class="primary-button" id="addFoodRoundButton" type="button" hidden>＋ Bestellrunde starten</button>
             </div>
@@ -147,6 +147,13 @@ require __DIR__ . '/includes/site-header.php';
             <p class="netzje-note" id="proposalsNote"></p>
             <ul class="netzje-proposals" id="proposalsList"></ul>
         </div>
+    </section>
+
+    <section class="netzje-panel" id="historyPanel" hidden>
+        <div class="netzje-head">
+            <h2 class="section-title"><span class="accent">Vergangene</span> Netzjes</h2>
+        </div>
+        <div class="netzje-history" id="historyList"></div>
     </section>
 
 </main>
@@ -350,6 +357,7 @@ require __DIR__ . '/includes/site-header.php';
     const STREAM_LEAD_MS = 2 * 3600000; // Stream ab 2 Stunden vor Beginn einbetten
     const REFRESH_MS = 60000;
     const state = { csrf: '', data: null, editingSlotId: 0, slotMode: 'admin', openSlotId: 0 };
+    const historyState = { open: new Set() }; // aufgeklappte Partys (bleiben beim automatischen Neuladen offen)
     const foodState = { roundId: 0, orderId: 0, adminMode: false, editingRoundId: 0, expanded: new Set() };
 
     let toastTimer = null;
@@ -428,8 +436,9 @@ require __DIR__ . '/includes/site-header.php';
     // ===== Hintergrundbild der Party =====
     function renderBackground() {
         const url = state.data.party.background;
-        document.body.classList.toggle('netzje-has-bg', Boolean(url));
-        if (url) document.body.style.setProperty('--netzje-bg', `url("${url}")`);
+        const show = Boolean(url) && !state.data.party.over;
+        document.body.classList.toggle('netzje-has-bg', show);
+        if (show) document.body.style.setProperty('--netzje-bg', `url("${url}")`);
         else document.body.style.removeProperty('--netzje-bg');
         const preview = byId('pBackgroundPreview');
         preview.hidden = !url;
@@ -491,10 +500,13 @@ require __DIR__ . '/includes/site-header.php';
         const planned = Boolean(party.start && party.end);
         byId('editPartyButton').hidden = !isAdmin;
         byId('newPartyButton').hidden = !isAdmin || !planned;
+        byId('editPartyButton').textContent = party.over ? 'Letzte Party bearbeiten' : 'Party bearbeiten';
+        byId('newPartyButton').textContent = party.over ? 'Nächste Party planen' : 'Neue Party';
+        byId('newPartyButton').className = party.over ? 'primary-button' : 'danger-button';
         const attend = byId('attendButton');
         const status = party.my_status || 'none';
         const full = party.seats > 0 && party.seats_taken >= party.seats;
-        attend.hidden = !loggedIn || !planned || status === 'declined' || party.seats <= 0;
+        attend.hidden = !loggedIn || !planned || party.over || status === 'declined' || party.seats <= 0;
         attend.textContent = {
             none: full ? 'Platz anfragen (alle vergeben)' : 'Platz anfragen',
             pending: 'Anfrage zurückziehen',
@@ -504,6 +516,13 @@ require __DIR__ . '/includes/site-header.php';
 
         const title = byId('partyTitle');
         title.replaceChildren();
+        if (party.over) {
+            title.append(el('span', 'accent', 'Nächste'), ' Netzje');
+            body.replaceChildren(el('p', 'widget-empty', isAdmin
+                ? 'Die letzte Party ist vorbei und steht jetzt unten in der Historie. Mit „Nächste Party planen“ legst du den neuen Termin fest.'
+                : 'Gerade ist keine Party geplant. Sobald der nächste Termin steht, erscheint er hier.'));
+            return;
+        }
         if (party.title) {
             title.textContent = party.title;
         } else {
@@ -528,7 +547,7 @@ require __DIR__ . '/includes/site-header.php';
         if (now >= start && now < end) {
             countdown = el('span', 'netzje-countdown live', '● Läuft gerade');
         } else if (now >= end) {
-            countdown = el('span', 'netzje-countdown', 'Vorbei');
+            countdown = el('span', 'netzje-countdown', 'Vorbei'); // nur bis zum nächsten Neuladen, dann Historie
         } else {
             const days = Math.floor((start - now) / 86400000);
             const hours = Math.floor(((start - now) % 86400000) / 3600000);
@@ -631,10 +650,16 @@ require __DIR__ . '/includes/site-header.php';
         const { food, party, is_admin: isAdmin } = state.data;
         const panel = byId('foodPanel');
         if (!food || !(party.start && party.end) && food.rounds.length === 0) { panel.hidden = true; return; }
+        // Nach der Party nur noch, solange etwas offen ist (Admins auch bei fehlendem Preis)
+        const unsettled = food.rounds.some(round => round.orders.some(order => !order.paid && (isAdmin || order.price !== null)));
+        if (party.over && !unsettled) { panel.hidden = true; return; }
         panel.hidden = false;
-        byId('addFoodRoundButton').hidden = !isAdmin || !party.start;
+        byId('foodTitle').textContent = party.over ? 'abrechnen' : 'bestellen';
+        byId('addFoodRoundButton').hidden = !isAdmin || !party.start || party.over;
         const note = byId('foodNote');
-        note.textContent = food.rounds.length > 0
+        note.textContent = party.over
+            ? 'Von der letzten Party sind noch Beträge offen. Sobald alles bezahlt ist, verschwindet dieser Bereich.'
+            : food.rounds.length > 0
             ? (isAdmin ? 'Nur bestätigte Teilnehmer und Admins sehen diesen Bereich.' : 'Trag ein, was du willst, solange die Runde offen ist. Nur Teilnehmer sehen die Liste.')
             : (isAdmin ? 'Noch keine Bestellrunde. Mit „Bestellrunde starten“ legst du fest, wo bestellt wird – dann tragen alle Teilnehmer ihre Wünsche ein.'
                 : 'Sobald ein Admin eine Bestellrunde startet (z. B. Pizza), trägst du hier ein, was du bestellen willst.');
@@ -896,7 +921,12 @@ require __DIR__ . '/includes/site-header.php';
     function renderStream() {
         const { party } = state.data;
         const panel = byId('streamPanel');
-        if (party.stream_type === 'none' || !party.stream || !party.start) { panel.hidden = true; streamKey = ''; return; }
+        if (party.stream_type === 'none' || !party.stream || !party.start || party.over) {
+            byId('streamBody').replaceChildren(); // laufenden Player beenden
+            panel.hidden = true;
+            streamKey = '';
+            return;
+        }
         panel.hidden = false;
         const start = parseTime(party.start);
         const end = parseTime(party.end);
@@ -1062,8 +1092,8 @@ require __DIR__ . '/includes/site-header.php';
         const { party, logged_in: loggedIn, is_admin: isAdmin } = state.data;
         const panel = byId('timetablePanel');
         const planned = Boolean(party.start && party.end);
-        panel.hidden = !planned;
-        if (!planned) return;
+        panel.hidden = !planned || party.over;
+        if (panel.hidden) return;
         byId('addSlotButton').hidden = !isAdmin;
         byId('proposeButton').hidden = !loggedIn || isAdmin;
         const count = plannedSlots().length;
@@ -1078,6 +1108,50 @@ require __DIR__ . '/includes/site-header.php';
         renderProposals();
     }
 
+    // ===== Historie =====
+    function renderHistory() {
+        const { history, is_admin: isAdmin } = state.data;
+        byId('historyPanel').hidden = history.length === 0;
+        byId('historyList').replaceChildren(...history.map(entry => {
+            const key = `${entry.start} ${entry.title}`;
+            const details = el('details', 'netzje-box netzje-past');
+            details.open = historyState.open.has(key);
+            details.addEventListener('toggle', () => { if (details.open) historyState.open.add(key); else historyState.open.delete(key); });
+
+            const start = parseTime(entry.start);
+            const end = parseTime(entry.end);
+            const date = d => d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' });
+            const facts = [sameDay(start, end) ? date(start) : `${date(start)} – ${date(end)}`, `${entry.attendees.length} dabei`];
+            if (entry.games.length > 0) facts.push(`${entry.games.length} ${entry.games.length === 1 ? 'Spiel' : 'Spiele'}`);
+            const summary = el('summary');
+            summary.append(el('strong', '', entry.title || 'Netzje'), el('span', '', facts.join(' · ')));
+            details.append(summary);
+
+            details.append(el('h3', '', 'Dabei'), entry.attendees.length > 0 ? chips(entry.attendees) : el('p', 'netzje-muted', 'Keine Teilnehmer eingetragen.'));
+            if (entry.games.length > 0) {
+                const list = el('ul', 'netzje-past-games');
+                for (const game of entry.games) {
+                    const li = el('li');
+                    li.append(el('span', 'time', fmtRange(game.start, game.end)), el('strong', '', game.game));
+                    if (game.players.length > 0) li.append(el('span', 'players', game.players.map(person => person.name).join(', ')));
+                    list.append(li);
+                }
+                details.append(el('h3', '', 'Stundenplan'), list);
+            }
+            if (isAdmin && entry.archived) {
+                const actions = el('div', 'netzje-actions');
+                actions.append(button('Aus der Historie löschen', 'danger-button', () => deleteHistory(entry)));
+                details.append(actions);
+            }
+            return details;
+        }));
+    }
+
+    async function deleteHistory(entry) {
+        if (!confirm(`„${entry.title || 'Netzje'}“ aus der Historie löschen? Die Party fehlt dann auch in den Spielerprofilen und im Jahresrückblick.`)) return;
+        await runAction('admin_netzje_history_delete', { start: entry.start, title: entry.title }, null, 'Aus der Historie gelöscht.');
+    }
+
     // ===== Details eines Spiels =====
     function openDetail(id) {
         state.openSlotId = id;
@@ -1089,7 +1163,7 @@ require __DIR__ . '/includes/site-header.php';
     function renderDetail() {
         const slot = state.data.slots.find(item => item.id === state.openSlotId);
         const dialog = byId('detailDialog');
-        if (!slot) { if (dialog.open) dialog.close(); return; }
+        if (!slot || state.data.party.over) { if (dialog.open) dialog.close(); return; }
         const { logged_in: loggedIn, is_admin: isAdmin } = state.data;
         byId('detailTitle').textContent = slot.game;
         byId('detailMeta').textContent = [fmtRange(slot.start, slot.end), slot.max > 0 ? `${slot.max} Plätze` : 'ohne Platzlimit', slot.note].filter(Boolean).join(' · ');
@@ -1198,7 +1272,7 @@ require __DIR__ . '/includes/site-header.php';
         if (ok) byId('slotDialog').close();
     });
 
-    byId('editPartyButton').addEventListener('click', () => {
+    function openPartyEditor() {
         const { party } = state.data;
         byId('pTitle').value = party.title;
         byId('pStart').value = party.start;
@@ -1211,7 +1285,8 @@ require __DIR__ . '/includes/site-header.php';
         byId('pStream').value = party.stream;
         byId('partyError').hidden = true;
         byId('partyDialog').showModal();
-    });
+    }
+    byId('editPartyButton').addEventListener('click', openPartyEditor);
 
     byId('savePartyButton').addEventListener('click', async () => {
         const save = byId('savePartyButton');
@@ -1233,8 +1308,16 @@ require __DIR__ . '/includes/site-header.php';
     });
 
     byId('newPartyButton').addEventListener('click', async () => {
-        if (!confirm('Neue Party anlegen? Termin, Stundenplan, Anmeldungen, Platz-Anfragen, Teilnehmer, Essensbestellungen und Hintergrundbild werden gelöscht. Titel, Texte, Plätze und Stream bleiben als Vorlage stehen.')) return;
-        await runAction('admin_netzje_new', {}, null, 'Bereit für die nächste Party – jetzt den Termin eintragen.');
+        const { party, food } = state.data;
+        const started = parseTime(party.start) <= new Date();
+        const unpaid = (food ? food.rounds : []).reduce((sum, round) => sum + round.total - round.paid_total, 0);
+        const question = (started
+            ? 'Nächste Party planen? Termin, Teilnehmer und Spiele der bisherigen bleiben in der Historie. Sitzbelegung, Platz-Anfragen, Spielvorschläge, Essensbestellungen und Hintergrundbild werden gelöscht.'
+            : 'Neue Party anlegen? Die geplante hat noch nicht stattgefunden und kommt nicht in die Historie: Termin, Stundenplan, Anmeldungen, Platz-Anfragen, Teilnehmer, Essensbestellungen und Hintergrundbild werden gelöscht.')
+            + ' Titel, Texte, Plätze und Stream bleiben als Vorlage stehen.'
+            + (unpaid > 0 ? `\n\nAchtung: Beim Essen sind noch ${fmtEuro(unpaid)} offen. Die Abrechnung geht dabei verloren.` : '');
+        if (!confirm(question)) return;
+        if (await runAction('admin_netzje_new', {}, null, 'Bereit für die nächste Party – jetzt den Termin eintragen.')) openPartyEditor();
     });
 
     byId('attendButton').addEventListener('click', async () => {
@@ -1267,7 +1350,7 @@ require __DIR__ . '/includes/site-header.php';
         const panel = byId('seatingPanel');
         const seating = party.seating || { cols: 8, rows: 5, seats: [], assign: {}, self_select: true, my_seat: '' };
         const planned = Boolean(party.start && party.end);
-        panel.hidden = !planned || (seating.seats.length === 0 && !isAdmin);
+        panel.hidden = !planned || party.over || (seating.seats.length === 0 && !isAdmin);
         if (panel.hidden) return;
 
         const editing = seatingState.editing && isAdmin;
@@ -1480,6 +1563,7 @@ require __DIR__ . '/includes/site-header.php';
         renderSeating();
         renderStream();
         renderTimetable();
+        renderHistory();
         if (byId('detailDialog').open) renderDetail();
         if (!scrolledToNow) {
             // Während der Party zur aktuellen Uhrzeit scrollen.

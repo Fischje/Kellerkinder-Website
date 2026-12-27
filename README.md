@@ -29,6 +29,7 @@ Mobiloptimierter PHP-Kalender zur Planung gemeinsamer Spielabende mit Benutzerko
 - Discord-Abfrage über `/kalender`
 - Rubrik „Spiele-Statistik“: Spiele, Spieler mit Spielerprofilen (Abzeichen, Lieblingsspiele, Kalender, Netzje) und Jahresrückblick mit Jahresauswahl
 - Seitenleisten-Widget „Gerade online“: wer in welchem Discord-Sprachkanal sitzt (mit Spiel) und wer gerade spielt; nur sichtbar, wenn jemand da ist, Daten vom Discord-Bot (Sprachkanäle ab Bot 1.14.0)
+- Netzje-Historie: Nach dem Ende wandert die Party von selbst in den Bereich „Vergangene Netzjes“ (Termin, Teilnehmer, Spiele); „Nächste Party planen“ öffnet das Formular für den neuen Termin
 - Netzje-Sitzplan: Admin legt den Raum an, bestätigte Teilnehmer wählen ihren Platz oder bekommen ihn zugewiesen
 - Seite „Eindrücke“: Fotos und Clips, nur für Angemeldete
 - Admin-Unterseite `admin-builds.php` (Link im Adminbereich): eigene Heroes-of-the-Storm-Builds je Held mit Import-Text zum Kopieren; der Discord-Bot gibt sie mit `/hotsbuild` aus

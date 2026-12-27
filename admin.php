@@ -402,7 +402,7 @@ require __DIR__ . '/includes/site-header.php';
         const data = state.netzje;
         const party = data && data.party;
         box.replaceChildren();
-        if (!party || !party.start) {
+        if (!party || !party.start || party.over) {
             box.append(el('p', 'admin-help', 'Gerade ist keine Netzje geplant.'));
             return;
         }

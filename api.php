@@ -81,6 +81,7 @@ const NETZJE_BACKGROUND_MAX_WIDTH = 1920;
 const NETZJE_BACKGROUND_MAX_BYTES = 6000000;
 const NETZJE_SEATS_MAX = 999;
 const NETZJE_HISTORY_MAX = 200;
+const NETZJE_OVER_ERROR = 'Diese Party ist schon vorbei.';
 // Sitzplan: Raster (Spalten × Reihen) mit markierten Sitzplätzen
 const NETZJE_SEATING_COLS_MAX = 20;
 const NETZJE_SEATING_ROWS_MAX = 14;
@@ -2274,6 +2275,35 @@ function netzjeNow(): string
     return (new DateTimeImmutable('now', new DateTimeZone('Europe/Berlin')))->format('Y-m-d\TH:i');
 }
 
+/** Ist die Party vorbei? Dann zeigt die Seite sie nur noch in der Historie. */
+function netzjeIsOver(array $party): bool
+{
+    return $party['end'] !== '' && $party['end'] <= netzjeNow();
+}
+
+/** Archiv-Eintrag einer Party: Termin, Teilnehmer und gespielte Spiele (nur die Mitspieler, ohne Warteliste). */
+function netzjeArchiveEntry(array $party): array
+{
+    $games = [];
+    foreach ($party['slots'] as $slot) {
+        if ($slot['status'] === 'planned') {
+            $games[] = [
+                'game' => $slot['game'],
+                'start' => $slot['start'],
+                'end' => $slot['end'],
+                'players' => $slot['max'] > 0 ? array_slice($slot['signups'], 0, $slot['max']) : $slot['signups'],
+            ];
+        }
+    }
+    return [
+        'title' => $party['title'],
+        'start' => $party['start'],
+        'end' => $party['end'],
+        'attendees' => $party['attendees'],
+        'games' => $games,
+    ];
+}
+
 /** Sitzplan in feste Form bringen; Zuweisungen nur für Sitze im Raster und bestätigte Teilnehmer. */
 function normalizeNetzjeSeating($value, array $attendees): array
 {
@@ -2376,7 +2406,7 @@ function siteSettingsResponse(array $store): array
             'must_change_password' => !empty($user['must_change_password']),
         ],
         // Offene Platz-Anfragen der Netzje (nur für Admins, für den Hinweis am Menüpunkt)
-        'netzje_requests' => $isAdmin ? count(normalizeNetzje($store['netzje'] ?? [])['requests']) : 0,
+        'netzje_requests' => $isAdmin && !netzjeIsOver($store['netzje']) ? count($store['netzje']['requests']) : 0,
         'features' => normalizeFeatures($store['settings']['features'] ?? []),
         'theme' => validateThemeValue($store['settings']['theme'] ?? 'default', 'default'),
         'labels' => ['sidebar' => FEATURE_SIDEBAR_BOXES, 'sidebar_pages' => FEATURE_SIDEBAR_PAGES, 'pages' => FEATURE_PAGES, 'home' => FEATURE_HOME],
@@ -2402,6 +2432,24 @@ function netzjeResponse(array $store): array
         }
         return $result;
     };
+    // Historie (neueste zuerst): Archiv und die letzte Party, sobald sie vorbei ist. „archived“ = schon im Archiv.
+    $over = netzjeIsOver($party);
+    $history = [];
+    $pastParties = array_map(static fn(array $entry): array => $entry + ['archived' => true], $store['netzje_history'] ?? []);
+    if ($over) {
+        $pastParties[] = netzjeArchiveEntry($party) + ['archived' => false];
+    }
+    foreach ($pastParties as $entry) {
+        if ($entry['end'] > netzjeNow()) {
+            continue; // vor dem Termin abgesagt und ersetzt
+        }
+        $entry['attendees'] = $names($entry['attendees']);
+        foreach ($entry['games'] as $gameIndex => $game) {
+            $entry['games'][$gameIndex]['players'] = $names($game['players']);
+        }
+        $history[] = $entry;
+    }
+    usort($history, static fn(array $a, array $b): int => strcmp($b['start'], $a['start']));
     $slots = [];
     foreach ($party['slots'] as $slot) {
         $people = $names($slot['signups']);
@@ -2436,6 +2484,7 @@ function netzjeResponse(array $store): array
             'info' => $party['info'],
             'start' => $party['start'],
             'end' => $party['end'],
+            'over' => $over,
             'stream_type' => $party['stream_type'],
             'stream' => $party['stream'],
             'seats' => $party['seats'],
@@ -2462,6 +2511,7 @@ function netzjeResponse(array $store): array
             'background' => $party['background'] === '' ? null : mediaUrl($party['background']),
         ],
         'slots' => $slots,
+        'history' => $history,
         // Essen bestellen: nur für bestätigte Teilnehmer und Admins, sonst null
         'food' => ($isAdmin || ($userId > 0 && in_array($userId, $party['attendees'], true)))
             ? netzjeFoodResponse($store, $party, $userId, $isAdmin) : null,
@@ -3303,7 +3353,10 @@ function impressionsResponse(array $store, array $user): array
     ];
 }
 
-/** Archiv vergangener Partys: Liste aus title, start, end, attendees (bestätigte User-IDs). */
+/**
+ * Archiv vergangener Partys: Liste aus title, start, end, attendees (bestätigte User-IDs) und
+ * games (game, start, end, players = User-IDs; leer bei Partys, die vor 2.47.0 archiviert wurden).
+ */
 function normalizeNetzjeHistory($value): array
 {
     $history = [];
@@ -3315,11 +3368,21 @@ function normalizeNetzjeHistory($value): array
         if ($start === null) {
             continue;
         }
+        $games = [];
+        foreach (is_array($entry['games'] ?? null) ? $entry['games'] : [] as $game) {
+            $gameName = mb_substr(trim((string) ($game['game'] ?? '')), 0, CURRENT_GAME_NAME_MAX, 'UTF-8');
+            $gameStart = validNetzjeTime($game['start'] ?? '');
+            $gameEnd = validNetzjeTime($game['end'] ?? '');
+            if ($gameName !== '' && $gameStart !== null && $gameEnd !== null) {
+                $games[] = ['game' => $gameName, 'start' => $gameStart, 'end' => $gameEnd, 'players' => normalizeNetzjeUserIds($game['players'] ?? [])];
+            }
+        }
         $history[] = [
             'title' => mb_substr(trim((string) ($entry['title'] ?? '')), 0, 80, 'UTF-8'),
             'start' => $start,
             'end' => validNetzjeTime($entry['end'] ?? '') ?? $start,
             'attendees' => normalizeNetzjeUserIds($entry['attendees'] ?? []),
+            'games' => array_slice($games, 0, NETZJE_SLOTS_MAX),
         ];
     }
     usort($history, static fn(array $a, array $b): int => strcmp($a['start'], $b['start']));
@@ -4961,6 +5024,9 @@ function pruneNetzjeUsers(array &$store, array $validIds): int
     }
     foreach ($store['netzje_history'] as $index => $party) {
         $store['netzje_history'][$index]['attendees'] = $keep($party['attendees']);
+        foreach ($party['games'] as $gameIndex => $game) {
+            $store['netzje_history'][$index]['games'][$gameIndex]['players'] = $keep($game['players']);
+        }
     }
     return $removed;
 }
@@ -6906,6 +6972,10 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             if (filter_var($seatsRaw, FILTER_VALIDATE_INT) === false || (int) $seatsRaw < 1 || (int) $seatsRaw > NETZJE_SEATS_MAX) {
                 return [['ok' => false, 'error' => 'Bitte die Anzahl der Plätze angeben (1 bis ' . NETZJE_SEATS_MAX . ').'], 422, false];
             }
+            // Die vergangene Party nicht versehentlich zur nächsten machen: Teilnehmer und Spiele kämen sonst mit
+            if (netzjeIsOver($store['netzje']) && $partyStart >= $store['netzje']['end']) {
+                return [['ok' => false, 'error' => 'Das ist die vergangene Party. Für einen neuen Termin bitte „Nächste Party planen“ benutzen.'], 422, false];
+            }
             $seats = (int) $seatsRaw;
             $confirmed = count($store['netzje']['attendees']);
             if ($seats < $confirmed) {
@@ -6965,13 +7035,9 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             // „Neue Party“: Termin, Stundenplan, Teilnehmer und Hintergrundbild leeren, Texte bleiben als Vorlage stehen.
             requireAdmin($store);
             // Die bisherige Party kommt ins Archiv (für Spielerprofile und Jahresrückblick)
-            if ($store['netzje']['start'] !== '') {
-                $store['netzje_history'][] = [
-                    'title' => $store['netzje']['title'],
-                    'start' => $store['netzje']['start'],
-                    'end' => $store['netzje']['end'],
-                    'attendees' => $store['netzje']['attendees'],
-                ];
+            // – aber nur, wenn sie stattgefunden hat; eine vorher abgesagte Party gehört nicht in die Historie.
+            if ($store['netzje']['start'] !== '' && $store['netzje']['start'] <= netzjeNow()) {
+                $store['netzje_history'][] = netzjeArchiveEntry($store['netzje']);
                 $store['netzje_history'] = normalizeNetzjeHistory($store['netzje_history']);
             }
             if ($store['netzje']['background'] !== '') {
@@ -6989,8 +7055,22 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
             $store['netzje'] = normalizeNetzje($store['netzje']);
             return [netzjeResponse($store), 200, true];
 
+        case 'admin_netzje_history_delete':
+            // Eintrag aus dem Archiv löschen (z. B. eine Test-Party); fehlt dann auch in Profilen und Jahresrückblick.
+            requireAdmin($store);
+            foreach ($store['netzje_history'] as $index => $entry) {
+                if ($entry['start'] === (string) ($payload['start'] ?? '') && $entry['title'] === (string) ($payload['title'] ?? '')) {
+                    array_splice($store['netzje_history'], $index, 1);
+                    return [netzjeResponse($store), 200, true];
+                }
+            }
+            return [['ok' => false, 'error' => 'Diesen Eintrag gibt es nicht mehr.'], 404, false];
+
         case 'netzje_attend':
             [, $attendUser] = requireUser($store);
+            if (netzjeIsOver($store['netzje'])) {
+                return [['ok' => false, 'error' => NETZJE_OVER_ERROR], 409, false];
+            }
             if ($store['netzje']['start'] === '') {
                 return [['ok' => false, 'error' => 'Es ist gerade keine Party geplant.'], 422, false];
             }
@@ -7110,6 +7190,9 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
         case 'netzje_seat':
             // Bestätigte Teilnehmer wählen ihren Platz (seat leer = Platz freigeben)
             [, $seatUser] = requireUser($store);
+            if (netzjeIsOver($store['netzje'])) {
+                return [['ok' => false, 'error' => NETZJE_OVER_ERROR], 409, false];
+            }
             $seatUserId = (int) $seatUser['id'];
             $seating = $store['netzje']['seating'];
             if (!in_array($seatUserId, $store['netzje']['attendees'], true)) {
@@ -7189,6 +7272,9 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
 
         case 'netzje_signup':
             [, $signupUser] = requireUser($store);
+            if (netzjeIsOver($store['netzje'])) {
+                return [['ok' => false, 'error' => NETZJE_OVER_ERROR], 409, false];
+            }
             $slotIndex = netzjeSlotIndex($store['netzje'], (int) ($payload['id'] ?? 0));
             if ($slotIndex === null || $store['netzje']['slots'][$slotIndex]['status'] !== 'planned') {
                 return [['ok' => false, 'error' => 'Dieses Spiel gibt es nicht (mehr) im Stundenplan.'], 404, false];
@@ -7203,6 +7289,9 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
 
         case 'netzje_propose':
             [, $proposeUser] = requireUser($store);
+            if (netzjeIsOver($store['netzje'])) {
+                return [['ok' => false, 'error' => NETZJE_OVER_ERROR], 409, false];
+            }
             if ($store['netzje']['start'] === '') {
                 return [['ok' => false, 'error' => 'Es ist gerade keine Party geplant.'], 422, false];
             }
@@ -7224,6 +7313,9 @@ withWritableStore(function (array &$store) use ($action, $payload): array {
         case 'netzje_withdraw':
             // Eigenen, noch nicht übernommenen Vorschlag zurückziehen.
             [, $withdrawUser] = requireUser($store);
+            if (netzjeIsOver($store['netzje'])) {
+                return [['ok' => false, 'error' => NETZJE_OVER_ERROR], 409, false];
+            }
             $slotIndex = netzjeSlotIndex($store['netzje'], (int) ($payload['id'] ?? 0));
             $slot = $slotIndex === null ? null : $store['netzje']['slots'][$slotIndex];
             if ($slot === null || $slot['status'] !== 'proposed' || $slot['proposed_by'] !== (int) $withdrawUser['id']) {

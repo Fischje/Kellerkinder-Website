@@ -226,6 +226,17 @@
             .food-paid { grid-column: 1 / -1; justify-content: flex-start; }
         }
 
+        /* Historie: vergangene Partys zum Aufklappen */
+        .netzje-history { display: grid; gap: 10px; }
+        .netzje-past > summary { cursor: pointer; }
+        .netzje-past > summary strong { margin-right: 10px; font-size: 1.05rem; }
+        .netzje-past > summary span { opacity: .75; font-size: .9rem; }
+        .netzje-past > h3 { margin-top: 16px; }
+        .netzje-past-games { display: grid; margin: 0 0 12px; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+        .netzje-past-games li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+        .netzje-past-games .time { min-width: 12em; opacity: .75; font-variant-numeric: tabular-nums; }
+        .netzje-past-games .players { flex-basis: 100%; opacity: .75; font-size: .85rem; }
+
         .netzje-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
         .netzje-dialog-meta { margin: 0; opacity: .8; }
         .form-error { margin: 0; color: var(--red); font-weight: 600; }

@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 2.47.0 — Netzje: vergangene Partys in der Historie
+
+- **Ist die Netzje vorbei, verschwindet sie aus der Hauptansicht.** Oben steht dann „Gerade ist keine Party geplant“; Anmeldung, Sitzplan, Stream, Stundenplan und Hintergrundbild der alten Party sind weg. Das passiert von selbst, sobald das eingetragene Ende erreicht ist
+- **Neuer Bereich „Vergangene Netzjes“** mit Termin, Teilnehmern und gespielten Spielen zum Aufklappen. Er bleibt auch stehen, wenn die nächste Party geplant ist
+- Der Bereich fürs Essen heißt nach der Party „Essen abrechnen“ und bleibt nur, solange noch Beträge offen sind
+- **„Nächste Party planen“** (Admins) legt die alte Party ins Archiv, jetzt mit Spielen und Mitspielern, und öffnet gleich das Formular für den neuen Termin. Sind beim Essen noch Beträge offen, warnt die Rückfrage davor. Eine Party, die noch nicht begonnen hat, kommt nicht ins Archiv
+- Admins können Einträge aus der Historie löschen (z. B. Test-Partys) und die letzte Party nachträglich korrigieren
+- `api.php?action=netzje` liefert zusätzlich `party.over` und `history`. Neue Aktion: `admin_netzje_history_delete`. Zusagen, Spiel-Anmeldungen, Vorschläge und Sitzplatzwahl sind nach dem Ende gesperrt (409)
+
 ## 2.46.1 — Discord-Auswahl zeigt alle Mitglieder
 
 - **Fehler behoben:** In der Auswahl „Discord-Konto“ (Mein Account, Benutzerverwaltung) und bei den Unterstützern standen nur Leute, die der Bot schon beim Spielen gesehen hatte. Wer auf dem Discord ist, aber noch nie mit „Spielt …“ online war, fehlte. Jetzt kommt die Liste aller Mitglieder vom Bot (ab 1.20.1, `/api/members`, 10 Minuten zwischengespeichert), ergänzt um alle aus der Spielzeit. Mit älterem Bot bleibt es wie bisher
